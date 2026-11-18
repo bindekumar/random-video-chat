@@ -35,7 +35,7 @@ export default function Home() {
         <section className="relative mx-auto w-full pt-8 pb-12 sm:pt-16 sm:pb-16 max-w-[1440px] overflow-hidden bg-[#eef3f9]">
           
           {/* BACKGROUND IMAGE (Clean responsive setup) */}
-          <div className="absolute inset-0 z-0">
+          <div className="absolute inset-0 z-0 bg-img-first">
             <Image
               src="/hero-bg-woman.png"
               alt="VChatz Background Woman"
@@ -63,7 +63,7 @@ export default function Home() {
           </div>
 
           {/* HERO CONTENT */}
-          <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-col items-center px-4 pt-6 pb-10 sm:px-6 sm:pb-12 lg:grid lg:grid-cols-12 lg:items-center lg:gap-6 lg:px-8 lg:py-16 xl:px-10">
+          <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-col items-center px-4 pt-6 pb-10 sm:px-6 sm:pb-12 lg:grid lg:grid-cols-12 lg:items-center lg:gap-6 lg:px-8 lg:py-16 xl:px-10 mt-mobile-view">
             {/* LEFT CONTENT */}
             <section className="flex w-full flex-col items-center text-center lg:col-span-7 lg:items-start lg:text-left">
               {/* ONLINE BADGE */}

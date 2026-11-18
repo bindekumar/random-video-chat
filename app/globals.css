@@ -56,3 +56,18 @@ body {
   position: relative;
   margin-top: -30px;
 }
+
+@media (max-width: 767px) {
+  .mt-mobile-view {
+    margin-top: 42px;
+  }
+  .shadow-\[0_10px_20px_rgba\(0\,0\,0\,0\.12\)\]{
+    margin-top: 49px;
+  }
+  .bg-img-first img{
+               position: fixed !important;
+  }
+  .shadow-\[0_10px_30px_rgba\(0\,0\,0\,0\.03\)\]{
+      margin-top: 20px;
+  }
+}
