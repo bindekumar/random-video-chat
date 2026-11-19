@@ -53,6 +53,13 @@ type Message = {
   replyTo?: ReplyPayload | null;
 };
 
+type MatchFoundPayload = {
+  roomId: string;
+  initiator?: boolean;
+  isInitiator?: boolean;
+  partnerId?: string;
+};
+
 const ICE_SERVERS: RTCConfiguration = {
   iceServers: [
     { urls: "stun:stun.l.google.com:19302" },
@@ -66,21 +73,31 @@ export default function CombinedVideoChatPage({ params }: Props) {
   const { roomId: initialRoomId } = use(params);
 
   const [currentRoomId, setCurrentRoomId] = useState<string>(initialRoomId);
+  const currentRoomIdRef = useRef<string>(initialRoomId);
+  const skipNextRoomEffectRef = useRef<boolean>(false);
 
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
   const pendingCandidates = useRef<RTCIceCandidateInit[]>([]);
+  const pendingOffer = useRef<{
+    offer: RTCSessionDescriptionInit;
+    roomId: string;
+  } | null>(null);
 
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
-  const [connectionStatus, setConnectionStatus] = useState<string>("Initializing...");
+  const [connectionStatus, setConnectionStatus] =
+    useState<string>("Initializing...");
   const [isConnected, setIsConnected] = useState(false);
   const [isFriendAdded, setIsFriendAdded] = useState(false);
   const [hideLocalVideo, setHideLocalVideo] = useState(false);
 
   const [isMuted, setIsMuted] = useState(false);
   const [isChatVisible, setIsChatVisible] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const isChatVisibleRef = useRef(isChatVisible);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   const [inputMessage, setInputMessage] = useState("");
@@ -98,6 +115,17 @@ export default function CombinedVideoChatPage({ params }: Props) {
       setToastMessage(null);
     }, 2500);
   };
+
+  useEffect(() => {
+    currentRoomIdRef.current = currentRoomId;
+  }, [currentRoomId]);
+
+  useEffect(() => {
+    isChatVisibleRef.current = isChatVisible;
+    if (isChatVisible) {
+      setUnreadCount(0);
+    }
+  }, [isChatVisible]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -128,17 +156,69 @@ export default function CombinedVideoChatPage({ params }: Props) {
     }
   }, [remoteStream, isConnected]);
 
-  const createPeerConnection = (stream: MediaStream | null) => {
+  const ensureLocalStream = async (): Promise<MediaStream | null> => {
+    if (localStreamRef.current) {
+      if (
+        localVideoRef.current &&
+        localVideoRef.current.srcObject !== localStreamRef.current
+      ) {
+        localVideoRef.current.srcObject = localStreamRef.current;
+        safePlayVideo(localVideoRef.current);
+      }
+      return localStreamRef.current;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+          frameRate: { max: 30 },
+        },
+        audio: true,
+      });
+
+      localStreamRef.current = stream;
+      setLocalStream(stream);
+
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = stream;
+        safePlayVideo(localVideoRef.current);
+      }
+
+      return stream;
+    } catch (err) {
+      console.error("Media error:", err);
+      setConnectionStatus("Permission Denied");
+      return null;
+    }
+  };
+
+  const cleanupPeerConnection = () => {
     if (peerConnectionRef.current) {
+      peerConnectionRef.current.onicecandidate = null;
+      peerConnectionRef.current.ontrack = null;
+      peerConnectionRef.current.oniceconnectionstatechange = null;
       peerConnectionRef.current.close();
       peerConnectionRef.current = null;
     }
+    pendingCandidates.current = [];
+  };
+
+  const createPeerConnection = (
+    stream: MediaStream | null,
+    roomId: string
+  ): RTCPeerConnection => {
+    cleanupPeerConnection();
 
     const pc = new RTCPeerConnection(ICE_SERVERS);
     peerConnectionRef.current = pc;
 
-    if (stream) {
-      stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+    const activeStream = stream || localStreamRef.current;
+    if (activeStream) {
+      activeStream
+        .getTracks()
+        .forEach((track) => pc.addTrack(track, activeStream));
     }
 
     pc.oniceconnectionstatechange = () => {
@@ -159,21 +239,23 @@ export default function CombinedVideoChatPage({ params }: Props) {
     };
 
     pc.ontrack = (event) => {
-      if (event.streams && event.streams[0]) {
-        setRemoteStream(event.streams[0]);
-        if (remoteVideoRef.current) {
-          remoteVideoRef.current.srcObject = event.streams[0];
-          safePlayVideo(remoteVideoRef.current);
-        }
-        setIsConnected(true);
-        setIsSearchingNext(false);
+      const incomingStream =
+        event.streams && event.streams[0]
+          ? event.streams[0]
+          : new MediaStream([event.track]);
+      setRemoteStream(incomingStream);
+      if (remoteVideoRef.current) {
+        remoteVideoRef.current.srcObject = incomingStream;
+        safePlayVideo(remoteVideoRef.current);
       }
+      setIsConnected(true);
+      setIsSearchingNext(false);
     };
 
     pc.onicecandidate = (event) => {
       if (event.candidate) {
         socket.emit("ice-candidate", {
-          roomId: currentRoomId,
+          roomId,
           candidate: event.candidate,
         });
       }
@@ -182,42 +264,104 @@ export default function CombinedVideoChatPage({ params }: Props) {
     return pc;
   };
 
-  useEffect(() => {
-    if (!currentRoomId) return;
+  const shouldInitiateOffer = (
+    roomId: string,
+    payload?: MatchFoundPayload
+  ): boolean => {
+    if (typeof payload?.initiator === "boolean") return payload.initiator;
+    if (typeof payload?.isInitiator === "boolean") return payload.isInitiator;
 
-    let isMounted = true;
-
-    async function handleVideoOffer(data: { offer: RTCSessionDescriptionInit }) {
-      const pc = peerConnectionRef.current;
-      if (!pc) return;
-      try {
-        if (pc.signalingState !== "stable") {
-          return;
-        }
-
-        await pc.setRemoteDescription(new RTCSessionDescription(data.offer));
-        while (pendingCandidates.current.length) {
-          const candidate = pendingCandidates.current.shift();
-          if (candidate) {
-            await pc.addIceCandidate(new RTCIceCandidate(candidate));
-          }
-        }
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
-        socket.emit("video-answer", { roomId: currentRoomId, answer });
-      } catch (err) {
-        console.error("Offer error:", err);
-      }
+    if (socket.id && payload?.partnerId) {
+      return socket.id < payload.partnerId;
     }
 
-    async function handleVideoAnswer(data: { answer: RTCSessionDescriptionInit }) {
+    const roomUsers = roomId.replace(/^room_/, "").split("_");
+    if (roomUsers.length >= 2 && socket.id) {
+      return socket.id === roomUsers[0];
+    }
+
+    // Fallback: agar roomId format mein socket.id nahi hai, toh bhi offer bhejne dein
+    return true;
+  };
+
+  const sendOffer = async (roomId: string, payload?: MatchFoundPayload) => {
+    if (!shouldInitiateOffer(roomId, payload)) return;
+
+    const stream = await ensureLocalStream();
+    const pc =
+      peerConnectionRef.current &&
+      peerConnectionRef.current.signalingState !== "closed"
+        ? peerConnectionRef.current
+        : createPeerConnection(stream, roomId);
+
+    try {
+      if (pc.signalingState !== "stable") return;
+      setConnectionStatus("Connecting...");
+      const offer = await pc.createOffer({
+        offerToReceiveAudio: true,
+        offerToReceiveVideo: true,
+      });
+      await pc.setLocalDescription(offer);
+      socket.emit("video-offer", { roomId, offer });
+    } catch (err) {
+      console.error("Create offer error:", err);
+    }
+  };
+
+  const processIncomingOffer = async (
+    offer: RTCSessionDescriptionInit,
+    roomId: string
+  ) => {
+    const stream = await ensureLocalStream();
+    let pc = peerConnectionRef.current;
+    if (!pc || pc.signalingState === "closed") {
+      pc = createPeerConnection(stream, roomId);
+    }
+
+    try {
+      if (pc.signalingState === "have-local-offer") {
+        // Glare: jiski socket.id badi ho woh rollback karke remote offer accept karega
+        await pc.setLocalDescription({ type: "rollback" });
+      }
+
+      await pc.setRemoteDescription(new RTCSessionDescription(offer));
+
+      while (pendingCandidates.current.length) {
+        const candidate = pendingCandidates.current.shift();
+        if (candidate) {
+          await pc.addIceCandidate(new RTCIceCandidate(candidate));
+        }
+      }
+
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      socket.emit("video-answer", { roomId, answer });
+    } catch (err) {
+      console.error("Offer error:", err);
+    }
+  };
+
+  // Socket listeners sirf ek baar attach karein
+  useEffect(() => {
+    async function handleVideoOffer(data: {
+      offer: RTCSessionDescriptionInit;
+      roomId?: string;
+    }) {
+      const targetRoom = data.roomId || currentRoomIdRef.current;
+      if (!peerConnectionRef.current && !localStreamRef.current) {
+        pendingOffer.current = { offer: data.offer, roomId: targetRoom };
+        return;
+      }
+      await processIncomingOffer(data.offer, targetRoom);
+    }
+
+    async function handleVideoAnswer(data: {
+      answer: RTCSessionDescriptionInit;
+    }) {
       const pc = peerConnectionRef.current;
       if (!pc) return;
       try {
-        if (pc.signalingState === "stable") {
-          return;
-        }
-
+        if (pc.signalingState === "stable") return;
         await pc.setRemoteDescription(new RTCSessionDescription(data.answer));
         while (pendingCandidates.current.length) {
           const candidate = pendingCandidates.current.shift();
@@ -230,11 +374,12 @@ export default function CombinedVideoChatPage({ params }: Props) {
       }
     }
 
-    async function handleIceCandidate(data: { candidate: RTCIceCandidateInit }) {
+    async function handleIceCandidate(data: {
+      candidate: RTCIceCandidateInit;
+    }) {
       const pc = peerConnectionRef.current;
-      if (!pc) return;
       try {
-        if (pc.remoteDescription && pc.remoteDescription.type) {
+        if (pc && pc.remoteDescription && pc.remoteDescription.type) {
           await pc.addIceCandidate(new RTCIceCandidate(data.candidate));
         } else {
           pendingCandidates.current.push(data.candidate);
@@ -245,7 +390,9 @@ export default function CombinedVideoChatPage({ params }: Props) {
     }
 
     function handleConnect() {
-      socket.emit("join-room", currentRoomId);
+      if (currentRoomIdRef.current) {
+        socket.emit("join-room", currentRoomIdRef.current);
+      }
     }
 
     function handleIncomingMessage(data: Message) {
@@ -253,30 +400,41 @@ export default function CombinedVideoChatPage({ params }: Props) {
         if (prev.some((msg) => msg.id === data.id)) return prev;
         return [...prev, data];
       });
+
+      if (!isChatVisibleRef.current && data.sender !== socket.id) {
+        setUnreadCount((prev) => prev + 1);
+      }
     }
 
-    function handleMatchFound(data: { roomId: string }) {
+    async function handleMatchFound(data: MatchFoundPayload) {
+      const prevRoom = currentRoomIdRef.current;
+      if (prevRoom && prevRoom !== data.roomId) {
+        socket.emit("leave-room", prevRoom);
+      }
+
+      cleanupPeerConnection();
+      pendingOffer.current = null;
+
+      skipNextRoomEffectRef.current = true;
+      currentRoomIdRef.current = data.roomId;
       setCurrentRoomId(data.roomId);
+
       setIsSearchingNext(false);
+      setIsFriendAdded(false);
       setMessages([]);
+      setUnreadCount(0);
       setIsConnected(false);
       setRemoteStream(null);
-      pendingCandidates.current = [];
+      if (remoteVideoRef.current) {
+        remoteVideoRef.current.srcObject = null;
+      }
+      setConnectionStatus("Connecting...");
+
       socket.emit("join-room", data.roomId);
 
-      if (localStream) {
-        const pc = createPeerConnection(localStream);
-        const roomUsers = data.roomId.replace("room_", "").split("_");
-        if (socket.id === roomUsers[0]) {
-          pc.createOffer({
-            offerToReceiveAudio: true,
-            offerToReceiveVideo: true,
-          }).then(async (offer) => {
-            await pc.setLocalDescription(offer);
-            socket.emit("video-offer", { roomId: data.roomId, offer });
-          });
-        }
-      }
+      const stream = await ensureLocalStream();
+      createPeerConnection(stream, data.roomId);
+      await sendOffer(data.roomId, data);
     }
 
     if (!socket.connected) socket.connect();
@@ -289,70 +447,56 @@ export default function CombinedVideoChatPage({ params }: Props) {
     socket.on("video-answer", handleVideoAnswer);
     socket.on("ice-candidate", handleIceCandidate);
 
-    const setupMediaAndConnect = async () => {
-      try {
-        let stream = localStream;
-        if (!stream) {
-          stream = await navigator.mediaDevices.getUserMedia({
-            video: {
-              width: { ideal: 640 },
-              height: { ideal: 480 },
-              frameRate: { max: 30 },
-            },
-            audio: true,
-          });
-
-          if (!isMounted) {
-            stream.getTracks().forEach((track) => track.stop());
-            return;
-          }
-
-          setLocalStream(stream);
-          if (localVideoRef.current) {
-            localVideoRef.current.srcObject = stream;
-            safePlayVideo(localVideoRef.current);
-          }
-        }
-
-        const pc = createPeerConnection(stream);
-
-        const roomUsers = currentRoomId.replace("room_", "").split("_");
-        if (socket.id === roomUsers[0]) {
-          const offer = await pc.createOffer({
-            offerToReceiveAudio: true,
-            offerToReceiveVideo: true,
-          });
-          await pc.setLocalDescription(offer);
-          socket.emit("video-offer", { roomId: currentRoomId, offer });
-        }
-      } catch (err) {
-        console.error("Media error:", err);
-        setConnectionStatus("Permission Denied");
-      }
-    };
-
-    setupMediaAndConnect();
-
     return () => {
-      isMounted = false;
       socket.off("connect", handleConnect);
       socket.off("message", handleIncomingMessage);
       socket.off(SOCKET_EVENTS.MATCH_FOUND || "match-found", handleMatchFound);
       socket.off("video-offer", handleVideoOffer);
       socket.off("video-answer", handleVideoAnswer);
       socket.off("ice-candidate", handleIceCandidate);
+      cleanupPeerConnection();
+    };
+  }, []);
 
-      if (peerConnectionRef.current) {
-        peerConnectionRef.current.close();
-        peerConnectionRef.current = null;
+  // Initial room ya manual roomId change par setup karein
+  useEffect(() => {
+    if (!currentRoomId) return;
+
+    if (skipNextRoomEffectRef.current) {
+      skipNextRoomEffectRef.current = false;
+      return;
+    }
+
+    let isMounted = true;
+    currentRoomIdRef.current = currentRoomId;
+    socket.emit("join-room", currentRoomId);
+
+    const setupRoom = async () => {
+      const stream = await ensureLocalStream();
+      if (!isMounted) return;
+
+      createPeerConnection(stream, currentRoomId);
+
+      if (pendingOffer.current) {
+        const queued = pendingOffer.current;
+        pendingOffer.current = null;
+        await processIncomingOffer(queued.offer, currentRoomId);
+      } else {
+        await sendOffer(currentRoomId);
       }
-      socket.emit("leave-room", currentRoomId);
+    };
+
+    setupRoom();
+
+    return () => {
+      isMounted = false;
     };
   }, [currentRoomId]);
 
   const handleNextStranger = () => {
     setIsSearchingNext(true);
     setIsConnected(false);
+    setIsFriendAdded(false);
     setRemoteStream(null);
     setConnectionStatus("Searching...");
 
@@ -360,13 +504,9 @@ export default function CombinedVideoChatPage({ params }: Props) {
       remoteVideoRef.current.srcObject = null;
     }
 
-    pendingCandidates.current = [];
-    socket.emit("leave-room", currentRoomId);
-
-    if (peerConnectionRef.current) {
-      peerConnectionRef.current.close();
-      peerConnectionRef.current = null;
-    }
+    pendingOffer.current = null;
+    socket.emit("leave-room", currentRoomIdRef.current);
+    cleanupPeerConnection();
 
     const token =
       typeof window !== "undefined" ? localStorage.getItem("token") : null;
@@ -379,14 +519,12 @@ export default function CombinedVideoChatPage({ params }: Props) {
   };
 
   const handleStopCall = () => {
-    socket.emit("leave-room", currentRoomId);
+    socket.emit("leave-room", currentRoomIdRef.current);
     if (remoteVideoRef.current) {
       remoteVideoRef.current.srcObject = null;
     }
-    if (peerConnectionRef.current) {
-      peerConnectionRef.current.close();
-      peerConnectionRef.current = null;
-    }
+    pendingOffer.current = null;
+    cleanupPeerConnection();
     setIsConnected(false);
     setIsSearchingNext(false);
     setRemoteStream(null);
@@ -394,8 +532,9 @@ export default function CombinedVideoChatPage({ params }: Props) {
   };
 
   const handleToggleMute = () => {
-    if (localStream) {
-      localStream.getAudioTracks().forEach((track) => {
+    const activeStream = localStreamRef.current || localStream;
+    if (activeStream) {
+      activeStream.getAudioTracks().forEach((track) => {
         track.enabled = !track.enabled;
         setIsMuted(!track.enabled);
       });
@@ -403,8 +542,9 @@ export default function CombinedVideoChatPage({ params }: Props) {
   };
 
   const handleToggleLocalVideo = () => {
-    if (localStream) {
-      localStream.getVideoTracks().forEach((track) => {
+    const activeStream = localStreamRef.current || localStream;
+    if (activeStream) {
+      activeStream.getVideoTracks().forEach((track) => {
         track.enabled = !track.enabled;
         setHideLocalVideo(!track.enabled);
       });
@@ -418,7 +558,7 @@ export default function CombinedVideoChatPage({ params }: Props) {
 
     const newMessage: Message & { roomId: string } = {
       id: crypto.randomUUID(),
-      roomId: currentRoomId,
+      roomId: currentRoomIdRef.current,
       sender: socket.id || "Self",
       message: trimmed,
       createdAt: Date.now(),
@@ -435,7 +575,10 @@ export default function CombinedVideoChatPage({ params }: Props) {
 
   const handleDeleteMessage = (messageId: string) => {
     setMessages((prev) => prev.filter((msg) => msg.id !== messageId));
-    socket.emit("delete-message", { roomId: currentRoomId, messageId });
+    socket.emit("delete-message", {
+      roomId: currentRoomIdRef.current,
+      messageId,
+    });
   };
 
   const handleCopyMessage = (text: string, messageId: string) => {
@@ -513,7 +656,11 @@ export default function CombinedVideoChatPage({ params }: Props) {
           onClick={() => setIsMobileMenuOpen((prev) => !prev)}
           className="flex h-9 w-9 items-center justify-center rounded-xl border border-blue-100 bg-gradient-to-br from-blue-50 to-orange-50 text-[#1455e8] shadow-xs hover:shadow transition-all active:scale-95 lg:hidden"
         >
-          {isMobileMenuOpen ? <X className="h-4 w-4" /> : <User className="h-4 w-4" />}
+          {isMobileMenuOpen ? (
+            <X className="h-4 w-4" />
+          ) : (
+            <User className="h-4 w-4" />
+          )}
         </button>
       </header>
 
@@ -692,7 +839,9 @@ export default function CombinedVideoChatPage({ params }: Props) {
           <div className="grid grid-cols-4 gap-1.5 lg:gap-2 shrink-0">
             {/* Both Button */}
             <button
-              onClick={() => showToast("Both gender filter feature is Coming Soon!")}
+              onClick={() =>
+                showToast("Both gender filter feature is Coming Soon!")
+              }
               className="flex items-center justify-between rounded-xl bg-blue-50/90 p-2 lg:p-2.5 text-blue-700 shadow-xs hover:bg-blue-100 transition-all border border-blue-200 cursor-pointer"
             >
               <div className="flex items-center gap-1.5 min-w-0">
@@ -700,15 +849,21 @@ export default function CombinedVideoChatPage({ params }: Props) {
                   <UserCheck className="h-3.5 w-3.5" />
                 </div>
                 <div className="text-left min-w-0">
-                  <p className="text-[10px] lg:text-xs font-bold truncate">Both</p>
-                  <p className="text-[8px] text-blue-500 truncate">All Gender</p>
+                  <p className="text-[10px] lg:text-xs font-bold truncate">
+                    Both
+                  </p>
+                  <p className="text-[8px] text-blue-500 truncate">
+                    All Gender
+                  </p>
                 </div>
               </div>
             </button>
 
             {/* Settings Button */}
             <button
-              onClick={() => showToast("Settings filter feature is Coming Soon!")}
+              onClick={() =>
+                showToast("Settings filter feature is Coming Soon!")
+              }
               className="flex items-center justify-between rounded-xl bg-white p-2 lg:p-2.5 text-slate-900 shadow-xs hover:bg-slate-50 transition-all border border-slate-200 cursor-pointer"
             >
               <div className="flex items-center gap-1.5 min-w-0">
@@ -732,7 +887,9 @@ export default function CombinedVideoChatPage({ params }: Props) {
               className="flex items-center justify-center gap-1.5 rounded-xl hover:opacity-90 p-2 lg:p-2.5 text-slate-900 font-bold shadow-xs transition-all border border-amber-300 cursor-pointer"
             >
               <Square className="h-3.5 w-3.5 fill-white text-white" />
-              <span className="text-[11px] lg:text-xs font-bold text-white">Stop</span>
+              <span className="text-[11px] lg:text-xs font-bold text-white">
+                Stop
+              </span>
             </button>
 
             {/* Start / Next Button */}
@@ -748,10 +905,18 @@ export default function CombinedVideoChatPage({ params }: Props) {
               )}
               <div className="text-left min-w-0">
                 <p className="text-[10px] lg:text-xs font-bold leading-tight truncate">
-                  {isSearchingNext ? "Finding..." : isConnected ? "Next" : "Start"}
+                  {isSearchingNext
+                    ? "Finding..."
+                    : isConnected
+                    ? "Next"
+                    : "Start"}
                 </p>
                 <p className="text-[8px] text-blue-100 truncate">
-                  {isSearchingNext ? "Please wait" : isConnected ? "Find another" : "Find Partner"}
+                  {isSearchingNext
+                    ? "Please wait"
+                    : isConnected
+                    ? "Find another"
+                    : "Find Partner"}
                 </p>
               </div>
             </button>
@@ -842,6 +1007,15 @@ export default function CombinedVideoChatPage({ params }: Props) {
                     isMe ? "items-end" : "items-start"
                   }`}
                 >
+                  {msg.replyTo && (
+                    <div className="mb-1 max-w-[85%] rounded-lg bg-slate-100 px-2 py-1 text-[9px] text-slate-600 border-l-2 border-[#1455e8] truncate">
+                      <span className="font-semibold">
+                        {msg.replyTo.sender === socket.id ? "You" : "Partner"}:
+                      </span>{" "}
+                      {msg.replyTo.message}
+                    </div>
+                  )}
+
                   <div className="flex items-center gap-1">
                     {isMe && (
                       <button
@@ -877,9 +1051,7 @@ export default function CombinedVideoChatPage({ params }: Props) {
                           <Reply className="h-2.5 w-2.5" />
                         </button>
                         <button
-                          onClick={() =>
-                            handleCopyMessage(msg.message, msg.id)
-                          }
+                          onClick={() => handleCopyMessage(msg.message, msg.id)}
                           className="p-0.5 text-slate-400 hover:text-slate-700"
                         >
                           {copiedMsgId === msg.id ? (
@@ -912,7 +1084,7 @@ export default function CombinedVideoChatPage({ params }: Props) {
               onClick={() => setShowEmojiPicker((p) => !p)}
               className="text-slate-400 hover:text-[#1455e8] p-1 shrink-0 transition"
             >
-              <Smile className="h-3.5 w-3.5" />
+              <Smile className="h-4 w-4" />
             </button>
             <input
               type="text"
@@ -924,21 +1096,34 @@ export default function CombinedVideoChatPage({ params }: Props) {
             <button
               type="submit"
               disabled={!inputMessage.trim()}
-              className="flex h-6 w-6 min-w-[24px] items-center justify-center rounded-full bg-[#1455e8] text-white disabled:opacity-40 shrink-0 transition"
+              aria-label="Send message"
+              className="flex h-7 w-7 min-w-[28px] items-center justify-center rounded-full bg-[#1455e8] text-white hover:bg-blue-700 disabled:opacity-40 shrink-0 transition cursor-pointer"
             >
-              <Send className="h-2.5 w-2.5" />
+              <Send className="h-3.5 w-3.5" />
             </button>
           </form>
         </div>
       </div>
 
-      {/* Floating Chat Icon */}
-      <button
-        onClick={() => setIsChatVisible(!isChatVisible)}
-        className="fixed bottom-10 right-3 z-40 flex h-11 w-11 items-center justify-center rounded-full bg-[#1455e8] text-white shadow-xl hover:scale-105 active:scale-95 transition-all cursor-pointer"
-      >
-        <MessageCircle className="h-5 w-5" />
-      </button>
+      {/* Floating Chat Icon with Message Indicator (Hidden when chat is open) */}
+      {!isChatVisible && (
+        <button
+          type="button"
+          onClick={() => {
+            setIsChatVisible(true);
+            setUnreadCount(0);
+          }}
+          className="fixed bottom-10 right-3 z-40 flex h-11 w-11 items-center justify-center rounded-full bg-[#1455e8] text-white shadow-xl hover:scale-105 active:scale-95 transition-all cursor-pointer"
+        >
+          <MessageCircle className="h-5 w-5" />
+
+          {unreadCount > 0 && (
+            <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-extrabold text-white ring-2 ring-white shadow-md">
+              {unreadCount > 99 ? "99+" : unreadCount}
+            </span>
+          )}
+        </button>
+      )}
 
       {/* Footer */}
       <footer className="flex h-6 w-full items-center justify-between border-t border-slate-200 bg-white px-3 text-[9px] text-slate-400 shrink-0 z-20">
