@@ -1,3 +1,4 @@
+
 export const SOCKET_EVENTS = {
   // Connection
   CONNECTION: "connection",
@@ -21,6 +22,8 @@ export const SOCKET_EVENTS = {
   // Chat
   SEND_MESSAGE: "send-message",
   RECEIVE_MESSAGE: "receive-message",
+  DELETE_MESSAGE: "delete-message",
+  MESSAGE_DELETED: "message-deleted",
 
   // WebRTC
   OFFER: "offer",

@@ -6,7 +6,7 @@ import { Server } from "socket.io";
 import app from "./app";
 import initializeSocket from "./socket";
 
-import { connectToDatabase } from "../lib/db";
+import { connectToDatabase } from "../infrastructure/database/connection";
 
 // Create HTTP Server
 const server = createServer(app);

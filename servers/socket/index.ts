@@ -1,4 +1,5 @@
 import { Server, Socket } from "socket.io";
+
 import { SOCKET_EVENTS } from "./events";
 import { verifySocketToken } from "../utils/verifySocketToken";
 
@@ -12,226 +13,433 @@ import {
   addToQueue,
   getWaitingUser,
   removeFromQueue,
+  getQueueCount,
+  type ChatMode,
 } from "./queue";
 
+import {
+  markConnected,
+  markQueued,
+  markPairActive,
+  markIdle,
+  markDisconnected,
+  getLiveStats,
+} from "./liveStats";
+
+interface StartChatData {
+  token?: string;
+  userId?: string;
+  username: string;
+  gender: string;
+  isGuest?: boolean;
+  type?: ChatMode;
+}
+
+interface ChatMessageData {
+  id: string;
+  roomId: string;
+  sender: string;
+  message: string;
+  createdAt: number;
+  replyTo?: {
+    id: string;
+    sender: string;
+    message: string;
+  } | null;
+}
+
+interface DeleteMessageData {
+  roomId: string;
+  messageId: string;
+}
+
 export default function initializeSocket(io: Server) {
-  io.on(
-    SOCKET_EVENTS.CONNECTION,
-    (socket: Socket) => {
-      console.log(`✅ Connected: ${socket.id}`);
+  io.on(SOCKET_EVENTS.CONNECTION, (socket: Socket) => {
+    console.log(`Connected: ${socket.id}`);
 
-      /*
-       * USER ONLINE
-       */
-      socket.on(
-        "user-online",
-        (user: {
-          userId: string;
-          username: string;
-        }) => {
-          addUser({
-            userId: user.userId,
-            username: user.username,
-            socketId: socket.id,
-          });
+    markConnected(socket.id);
 
-          console.log(`🟢 ${user.username} is online`);
+    /*
+     * USER ONLINE
+     */
+    socket.on(
+      SOCKET_EVENTS.USER_ONLINE,
+      (user: {
+        userId: string;
+        username: string;
+      }) => {
+        if (!user?.userId || !user?.username) return;
+
+        addUser({
+          userId: user.userId,
+          username: user.username,
+          socketId: socket.id,
+        });
+
+        console.log(`${user.username} is online`);
+        console.log(`Online Users: ${getOnlineUsers().length}`);
+
+        io.emit(
+          SOCKET_EVENTS.ONLINE_USERS,
+          getOnlineUsers()
+        );
+      }
+    );
+
+    /*
+     * START RANDOM CHAT
+     */
+    socket.on(
+      SOCKET_EVENTS.START_CHAT,
+      (data: StartChatData) => {
+        if (!data) return;
+
+        const authUser = verifySocketToken(data.token);
+
+        const chatType: ChatMode =
+          data.type === "text" ? "text" : "video";
+
+        const currentUser = {
+          userId: authUser?.id ?? data.userId ?? socket.id,
+          username: authUser?.username ?? data.username ?? "Guest",
+          socketId: socket.id,
+          isGuest: !authUser,
+          gender: data.gender ?? "any",
+          type: chatType,
+        };
+
+        // Prevent duplicate queue entries.
+        removeFromQueue(socket.id);
+
+        console.log(
+          `Searching: ${currentUser.username} (${chatType})`
+        );
+
+        const waitingUser = getWaitingUser(chatType);
+
+        /*
+         * NO PARTNER FOUND
+         */
+        if (!waitingUser) {
+          addToQueue(currentUser);
+          markQueued(socket.id);
+
+          socket.emit(SOCKET_EVENTS.WAITING);
+
           console.log(
-            `👥 Online Users: ${getOnlineUsers().length}`
+            `User added to ${chatType} queue. Queue: ${getQueueCount()}`
           );
-
-          io.emit(
-            "online-users",
-            getOnlineUsers()
-          );
-        }
-      );
-
-      /*
-       * FIND RANDOM STRANGER
-       */
-      socket.on(
-        SOCKET_EVENTS.START_CHAT,
-        (data: {
-          token?: string;
-          userId?: string;
-          username: string;
-          gender: string;
-          isGuest: boolean;
-        }) => {
-          const authUser = verifySocketToken(data.token);
-
-          const currentUser = {
-            userId:
-              authUser?.id ??
-              data.userId ??
-              socket.id,
-
-            username:
-              authUser?.username ??
-              data.username,
-
-            socketId: socket.id,
-
-            isGuest: !authUser,
-
-            gender: data.gender,
-          };
 
           console.log(
-            `🔍 Searching: ${currentUser.username}`
+            "Live Stats:",
+            getLiveStats(getQueueCount())
           );
 
-          const waitingUser = getWaitingUser();
-
-          if (!waitingUser) {
-            addToQueue({
-              userId: currentUser.userId,
-              username: currentUser.username,
-              socketId: currentUser.socketId,
-              isGuest: currentUser.isGuest,
-              gender: currentUser.gender,
-            });
-
-            socket.emit(SOCKET_EVENTS.WAITING);
-
-            console.log(
-              "⏳ User added to queue"
-            );
-
-            return;
-          }
-
-          const partnerSocket = io.sockets.sockets.get(waitingUser.socketId);
-
-          if (!partnerSocket) {
-            removeFromQueue(waitingUser.socketId);
-            addToQueue({
-              userId: currentUser.userId,
-              username: currentUser.username,
-              socketId: currentUser.socketId,
-              isGuest: currentUser.isGuest,
-              gender: currentUser.gender,
-            });
-            socket.emit(SOCKET_EVENTS.WAITING);
-            return;
-          }
-
-          removeFromQueue(waitingUser.socketId);
-
-          const roomId = `room_${waitingUser.socketId}_${socket.id}`;
-
-          socket.join(roomId);
-          partnerSocket.join(roomId);
-
-          console.log("=================================");
-          console.log("🎉 Match Found");
-          console.log("Room:", roomId);
-          console.log("User 1:", waitingUser.username);
-          console.log("User 2:", currentUser.username);
-          console.log("=================================");
-
-          socket.emit("match-found", {
-            roomId,
-            partner: {
-              userId: waitingUser.userId,
-              username: waitingUser.username,
-            },
-          });
-
-          partnerSocket.emit("match-found", {
-            roomId,
-            partner: {
-              userId: currentUser.userId,
-              username: currentUser.username,
-            },
-          });
-
-          console.log("✅ match-found emitted successfully");
+          return;
         }
-      );
 
-      /*
-       * JOIN ROOM
-       */
-      socket.on("join-room", (roomId: string) => {
+        /*
+         * CHECK PARTNER SOCKET
+         */
+        const partnerSocket = io.sockets.sockets.get(
+          waitingUser.socketId
+        );
+
+        if (!partnerSocket) {
+          markDisconnected(waitingUser.socketId);
+
+          addToQueue(currentUser);
+          markQueued(socket.id);
+
+          socket.emit(SOCKET_EVENTS.WAITING);
+
+          console.log("Partner unavailable. User added to queue.");
+
+          return;
+        }
+
+        /*
+         * CREATE MATCH
+         */
+        const roomId =
+          `room_${waitingUser.socketId}_${socket.id}`;
+
         socket.join(roomId);
-        console.log(`🚪 ${socket.id} joined ${roomId}`);
-      });
+        partnerSocket.join(roomId);
 
-      /*
-       * SEND MESSAGE
-       */
-      socket.on(
-        "send-message",
-        (data: {
-          roomId: string;
-          message: string;
-          sender: string;
-        }) => {
-          console.log(`💬 ${data.sender}: ${data.message}`);
-          io.to(data.roomId).emit("message", data);
-        }
+        markPairActive(
+          partnerSocket.id,
+          socket.id
+        );
+
+        console.log("=================================");
+        console.log("Match Found");
+        console.log("Room:", roomId);
+        console.log("User 1:", waitingUser.username);
+        console.log("User 2:", currentUser.username);
+        console.log("Mode:", chatType);
+        console.log(
+          "Live Stats:",
+          getLiveStats(getQueueCount())
+        );
+        console.log("=================================");
+
+        /*
+         * MATCH FOUND
+         *
+         * New user who completes the match:
+         * initiator = true
+         *
+         * Existing waiting user:
+         * initiator = false
+         */
+
+        socket.emit(SOCKET_EVENTS.MATCH_FOUND, {
+          roomId,
+          initiator: true,
+          partner: {
+            userId: waitingUser.userId,
+            username: waitingUser.username,
+          },
+        });
+
+        partnerSocket.emit(SOCKET_EVENTS.MATCH_FOUND, {
+          roomId,
+          initiator: false,
+          partner: {
+            userId: currentUser.userId,
+            username: currentUser.username,
+          },
+        });
+      }
+    );
+
+    /*
+     * CANCEL SEARCH / LEAVE QUEUE
+     */
+    socket.on(SOCKET_EVENTS.LEAVE_QUEUE, () => {
+      const removedUser = removeFromQueue(socket.id);
+
+      markIdle(socket.id);
+
+      console.log(
+        `Search cancelled: ${socket.id}`,
+        removedUser
+          ? "User removed from queue"
+          : "User was not queued"
       );
 
-      /*
-       * WEBRTC VIDEO CALL SIGNALING
-       */
-      socket.on(
-        "video-offer",
-        (data: { roomId: string; offer: RTCSessionDescriptionInit }) => {
-          console.log("📹 VIDEO OFFER from:", socket.id);
-          socket.to(data.roomId).emit("video-offer", {
-            offer: data.offer,
-            from: socket.id,
-          });
-        }
+      console.log(
+        "Live Stats:",
+        getLiveStats(getQueueCount())
       );
+    });
 
-      socket.on(
-        "video-answer",
-        (data: { roomId: string; answer: RTCSessionDescriptionInit }) => {
-          console.log("📹 VIDEO ANSWER from:", socket.id);
-          socket.to(data.roomId).emit("video-answer", {
-            answer: data.answer,
-            from: socket.id,
-          });
+    /*
+     * JOIN ROOM
+     */
+    socket.on(
+      SOCKET_EVENTS.JOIN_ROOM,
+      (roomId: string) => {
+        if (typeof roomId !== "string" || !roomId.trim()) {
+          return;
         }
-      );
 
-      socket.on(
-        "ice-candidate",
-        (data: { roomId: string; candidate: RTCIceCandidateInit }) => {
-          console.log("🧊 ICE CANDIDATE from:", socket.id);
-          socket.to(data.roomId).emit("ice-candidate", {
-            candidate: data.candidate,
-            from: socket.id,
-          });
+        socket.join(roomId);
+
+        console.log(`${socket.id} joined room ${roomId}`);
+      }
+    );
+
+    /*
+     * LEAVE ROOM
+     */
+    socket.on(
+      SOCKET_EVENTS.LEAVE_ROOM,
+      (roomId?: string) => {
+        if (roomId) {
+          socket.leave(roomId);
         }
-      );
 
-      socket.on("video-call-ended", (data: { roomId: string }) => {
-        console.log("📴 VIDEO CALL ENDED by:", socket.id);
+        removeFromQueue(socket.id);
+        markIdle(socket.id);
+
+        console.log(
+          `${socket.id} left room ${roomId ?? ""}`
+        );
+      }
+    );
+
+    /*
+     * VIDEO CALL ENDED
+     */
+    socket.on(
+      "video-call-ended",
+      (data: { roomId: string }) => {
+        if (
+          !data?.roomId ||
+          !socket.rooms.has(data.roomId)
+        ) {
+          return;
+        }
+
+        console.log(`Video call ended by: ${socket.id}`);
+
+        removeFromQueue(socket.id);
+        markIdle(socket.id);
+
         socket.to(data.roomId).emit("video-call-ended", {
           from: socket.id,
         });
-      });
+      }
+    );
 
-      /*
-       * DISCONNECT
-       */
-      socket.on(SOCKET_EVENTS.DISCONNECT, () => {
-        const removedUser = removeUser(socket.id);
-        removeFromQueue(socket.id);
-
-        if (removedUser) {
-          console.log(`❌ ${removedUser.username} disconnected`);
-          console.log(`👥 Online Users: ${getOnlineUsers().length}`);
-          io.emit("online-users", getOnlineUsers());
+    /*
+     * SEND MESSAGE
+     */
+    socket.on(
+      SOCKET_EVENTS.SEND_MESSAGE,
+      (data: ChatMessageData) => {
+        if (
+          !data ||
+          typeof data.roomId !== "string" ||
+          !data.roomId.trim() ||
+          typeof data.message !== "string" ||
+          !socket.rooms.has(data.roomId)
+        ) {
+          return;
         }
 
-        console.log(`Socket Disconnected: ${socket.id}`);
-      });
-    }
-  );
+        console.log(`${socket.id}: ${data.message}`);
+
+        io.to(data.roomId).emit("message", {
+          ...data,
+          sender: socket.id,
+        });
+      }
+    );
+
+    /*
+     * DELETE MESSAGE
+     */
+    socket.on(
+      SOCKET_EVENTS.DELETE_MESSAGE,
+      (data: DeleteMessageData) => {
+        if (
+          !data ||
+          typeof data.roomId !== "string" ||
+          !data.roomId.trim() ||
+          typeof data.messageId !== "string" ||
+          !data.messageId.trim() ||
+          !socket.rooms.has(data.roomId)
+        ) {
+          return;
+        }
+
+        socket.to(data.roomId).emit(
+          SOCKET_EVENTS.MESSAGE_DELETED,
+          {
+            messageId: data.messageId,
+          }
+        );
+
+        console.log(
+          `Message deleted in room ${data.roomId}: ${data.messageId}`
+        );
+      }
+    );
+
+    /*
+     * WEBRTC VIDEO OFFER
+     */
+    socket.on(
+      "video-offer",
+      (data: {
+        roomId: string;
+        offer: RTCSessionDescriptionInit;
+      }) => {
+        if (!data?.roomId || !socket.rooms.has(data.roomId)) {
+          return;
+        }
+
+        socket.to(data.roomId).emit("video-offer", {
+          roomId: data.roomId,
+          offer: data.offer,
+          from: socket.id,
+        });
+      }
+    );
+
+    /*
+     * WEBRTC VIDEO ANSWER
+     */
+    socket.on(
+      "video-answer",
+      (data: {
+        roomId: string;
+        answer: RTCSessionDescriptionInit;
+      }) => {
+        if (!data?.roomId || !socket.rooms.has(data.roomId)) {
+          return;
+        }
+
+        socket.to(data.roomId).emit("video-answer", {
+          roomId: data.roomId,
+          answer: data.answer,
+          from: socket.id,
+        });
+      }
+    );
+
+    /*
+     * WEBRTC ICE CANDIDATE
+     */
+    socket.on(
+      "ice-candidate",
+      (data: {
+        roomId: string;
+        candidate: RTCIceCandidateInit;
+      }) => {
+        if (!data?.roomId || !socket.rooms.has(data.roomId)) {
+          return;
+        }
+
+        socket.to(data.roomId).emit("ice-candidate", {
+          roomId: data.roomId,
+          candidate: data.candidate,
+          from: socket.id,
+        });
+      }
+    );
+
+    /*
+     * DISCONNECT
+     */
+    socket.on(SOCKET_EVENTS.DISCONNECT, () => {
+      const removedUser = removeUser(socket.id);
+
+      removeFromQueue(socket.id);
+      markDisconnected(socket.id);
+
+      if (removedUser) {
+        console.log(`${removedUser.username} disconnected`);
+
+        console.log(
+          `Online Users: ${getOnlineUsers().length}`
+        );
+
+        io.emit(
+          SOCKET_EVENTS.ONLINE_USERS,
+          getOnlineUsers()
+        );
+      }
+
+      console.log(`Socket Disconnected: ${socket.id}`);
+
+      console.log(
+        "Live Stats:",
+        getLiveStats(getQueueCount())
+      );
+    });
+  });
 }

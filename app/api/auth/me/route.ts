@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import User from "@/models/User";
-import { connectToDatabase } from "@/lib/db";
-import { verifyToken } from "@/lib/jwt";
+import User from "@/features/auth/models/User.model";
+import { connectToDatabase } from "@/infrastructure/database/connection";
+import { verifyToken } from "@/infrastructure/security/jwt";
 
 export async function GET(req: NextRequest) {
   try {

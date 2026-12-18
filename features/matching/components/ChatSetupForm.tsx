@@ -1,101 +1,21 @@
+
 "use client";
 
-import { useEffect, useState, useRef } from "react";
-import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { Mars, Venus, Video, Check } from "lucide-react";
 
-import { socket } from "@/lib/socket";
-import { SOCKET_EVENTS } from "@/servers/socket/events";
-import { getCurrentUser } from "@/lib/auth";
+import { useMatchingViewModel } from "@/features/matching/viewmodels/matching.viewmodel";
 
 export default function ChatSetupForm() {
-  const router = useRouter();
-
-  const [username, setUsername] = useState("");
-  const [gender, setGender] = useState("male");
-  const [searching, setSearching] = useState(false);
-  const [chatType, setChatType] = useState<"text" | "video">("text");
-  const [agreedToTerms, setAgreedToTerms] = useState(false);
-
-  // Use ref to keep latest chatType inside socket listener without re-binding
-  const chatTypeRef = useRef<"text" | "video">("text");
-
-  useEffect(() => {
-    chatTypeRef.current = chatType;
-  }, [chatType]);
-
-  useEffect(() => {
-    // Live connect ensure karein
-    if (!socket.connected) {
-      socket.connect();
-    }
-
-    const handleConnect = () => {
-      console.log("Socket Connected:", socket.id);
-    };
-
-    const handleWaiting = () => {
-      setSearching(true);
-    };
-
-    const handleMatchFound = ({ roomId }: { roomId: string }) => {
-      setSearching(false);
-      const currentMode = chatTypeRef.current;
-
-      router.push(
-        currentMode === "video"
-          ? `/video/${roomId}`
-          : `/chat/${roomId}`
-      );
-    };
-
-    socket.on("connect", handleConnect);
-    socket.on(SOCKET_EVENTS.WAITING, handleWaiting);
-    socket.on(SOCKET_EVENTS.MATCH_FOUND, handleMatchFound);
-
-    return () => {
-      socket.off("connect", handleConnect);
-      socket.off(SOCKET_EVENTS.WAITING, handleWaiting);
-      socket.off(SOCKET_EVENTS.MATCH_FOUND, handleMatchFound);
-    };
-  }, [router]); // Clean dependencies
-
-  const startChat = (mode: "text" | "video") => {
-    if (searching || !agreedToTerms) return;
-
-    setChatType(mode);
-    chatTypeRef.current = mode;
-
-    // Direct connection check
-    if (!socket.connected) {
-      socket.connect();
-    }
-
-    const currentUser = getCurrentUser();
-    const guestName = username.trim() || "Guest";
-
-    setSearching(true);
-
-    socket.emit(SOCKET_EVENTS.START_CHAT, {
-      token: currentUser?.token,
-      userId: currentUser?.userId,
-      username: currentUser?.isGuest
-        ? guestName
-        : currentUser?.username,
-      gender,
-      type: mode,
-      isGuest: currentUser?.isGuest ?? true,
-    });
-  };
-
-  const cancelSearch = () => {
-    setSearching(false);
-    // Optional: emit event to server to remove from matching queue
-    if (SOCKET_EVENTS.LEAVE_QUEUE) {
-      socket.emit(SOCKET_EVENTS.LEAVE_QUEUE);
-    }
-  };
+  const {
+    gender,
+    setGender,
+    searching,
+    agreedToTerms,
+    setAgreedToTerms,
+    handleStartChat,
+    handleCancelSearch,
+  } = useMatchingViewModel();
 
   return (
     <div className="w-full">
@@ -106,7 +26,6 @@ export default function ChatSetupForm() {
         </label>
 
         <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-1.5">
-          {/* Male */}
           <button
             type="button"
             disabled={searching}
@@ -125,7 +44,6 @@ export default function ChatSetupForm() {
             Male
           </button>
 
-          {/* Female */}
           <button
             type="button"
             disabled={searching}
@@ -161,10 +79,13 @@ export default function ChatSetupForm() {
               disabled={searching}
               className="peer absolute h-5 w-5 cursor-pointer opacity-0"
             />
+
             <div className="flex h-5 w-5 items-center justify-center rounded-md border-2 border-slate-300 bg-white transition peer-checked:border-blue-600 peer-checked:bg-blue-600">
               <Check
                 className={`h-3.5 w-3.5 text-white transition ${
-                  agreedToTerms ? "scale-100 opacity-100" : "scale-0 opacity-0"
+                  agreedToTerms
+                    ? "scale-100 opacity-100"
+                    : "scale-0 opacity-0"
                 }`}
               />
             </div>
@@ -209,6 +130,7 @@ export default function ChatSetupForm() {
                 transform: translateX(25%);
               }
             }
+
             .animate-bounce-slow {
               animation: bounce-x-slow 2.5s ease-in-out infinite;
             }
@@ -235,7 +157,7 @@ export default function ChatSetupForm() {
           </div>
 
           <button
-            onClick={cancelSearch}
+            onClick={handleCancelSearch}
             type="button"
             className="mt-5 rounded-xl border border-red-200 bg-white px-5 py-2 text-xs font-bold text-red-500 transition hover:bg-red-50 active:scale-95"
           >
@@ -246,7 +168,7 @@ export default function ChatSetupForm() {
         /* START BUTTON */
         <div className="mt-6">
           <button
-            onClick={() => startChat("video")}
+            onClick={() => handleStartChat("video")}
             type="button"
             disabled={!agreedToTerms}
             className="group flex h-[62px] w-full items-center justify-center gap-3 rounded-2xl bg-[#1455e8] text-base font-bold text-white shadow-lg shadow-blue-500/25 transition-all duration-200 hover:bg-blue-600 hover:shadow-xl hover:shadow-blue-500/30 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Eye, EyeOff, Lock, Mail, Loader2, ArrowRight } from "lucide-react";
+import { loginViewModel } from "@/features/auth/viewmodels/login.viewmodel";
 
 export default function LoginForm() {
   const router = useRouter();

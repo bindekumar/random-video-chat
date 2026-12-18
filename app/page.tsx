@@ -11,7 +11,7 @@ import {
   ShieldCheck,
   Globe2,
 } from "lucide-react";
-import ChatSetupForm from "@/components/home/ChatSetupForm";
+import ChatSetupForm from "@/features/matching/components/ChatSetupForm";
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 
