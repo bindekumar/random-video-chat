@@ -1,14 +1,16 @@
+
 export type ParticipantStatus = "idle" | "queue" | "active";
 
 export interface LiveCallStats {
-  activeMembers: number; // Users currently matched / in active call
-  inQueue: number;       // Users currently waiting in queue
-  totalMembers: number;  // Total connected sockets right now
+  activeMembers: number;
+  activeSessions: number;
+  inQueue: number;
+  totalMembers: number;
   updatedAt: string;
 }
 
 const participantStates = new Map<string, ParticipantStatus>();
-const activePartnerMap = new Map<string, string>(); // socketId -> partnerSocketId
+const activePartnerMap = new Map<string, string>();
 
 export function markConnected(socketId: string): void {
   if (!participantStates.has(socketId)) {
@@ -22,7 +24,6 @@ export function markQueued(socketId: string): void {
 }
 
 export function markPairActive(socketA: string, socketB: string): void {
-  // Agar pehle se kisi aur partner ke saath attached tha toh release karein
   releasePartner(socketA, "idle");
   releasePartner(socketB, "idle");
 
@@ -35,6 +36,7 @@ export function markPairActive(socketA: string, socketB: string): void {
 
 export function markIdle(socketId: string): void {
   releasePartner(socketId, "idle");
+
   if (participantStates.has(socketId)) {
     participantStates.set(socketId, "idle");
   }
@@ -45,6 +47,7 @@ export function releasePartner(
   partnerNextStatus: ParticipantStatus = "idle"
 ): void {
   const partnerId = activePartnerMap.get(socketId);
+
   if (!partnerId) return;
 
   activePartnerMap.delete(socketId);
@@ -60,7 +63,13 @@ export function markDisconnected(socketId: string): void {
   participantStates.delete(socketId);
 }
 
-export function getLiveStats(queueCountFromStore?: number): LiveCallStats {
+export function getActiveSessions(): number {
+  return activePartnerMap.size / 2;
+}
+
+export function getLiveStats(
+  queueCountFromStore?: number
+): LiveCallStats {
   let activeMembers = 0;
   let queuedFromMap = 0;
 
@@ -73,10 +82,13 @@ export function getLiveStats(queueCountFromStore?: number): LiveCallStats {
   }
 
   const inQueue =
-    typeof queueCountFromStore === "number" ? queueCountFromStore : queuedFromMap;
+    typeof queueCountFromStore === "number"
+      ? queueCountFromStore
+      : queuedFromMap;
 
   return {
     activeMembers,
+    activeSessions: getActiveSessions(),
     inQueue,
     totalMembers: participantStates.size,
     updatedAt: new Date().toISOString(),

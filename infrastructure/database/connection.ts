@@ -1,3 +1,4 @@
+
 import mongoose from "mongoose";
 
 interface MongooseCache {
@@ -26,18 +27,15 @@ export async function connectToDatabase(): Promise<mongoose.Mongoose> {
     throw new Error("Please define the MONGODB_URI environment variable.");
   }
 
-  // Return cached connection
   if (cached.conn) {
     return cached.conn;
   }
 
-  // Reuse existing mongoose connection
   if (mongoose.connection.readyState === 1) {
     cached.conn = mongoose;
     return cached.conn;
   }
 
-  // Create connection promise
   if (!cached.promise) {
     cached.promise = mongoose.connect(MONGODB_URI, {
       bufferCommands: false,
@@ -47,12 +45,11 @@ export async function connectToDatabase(): Promise<mongoose.Mongoose> {
 
   try {
     cached.conn = await cached.promise;
-    console.log("✅ MongoDB Connected");
+    console.log("MongoDB Connected");
+    return cached.conn;
   } catch (error) {
     cached.promise = null;
-    console.error("❌ MongoDB Connection Error:", error);
+    console.error("MongoDB connection failed:", error);
     throw error;
   }
-
-  return cached.conn;
 }

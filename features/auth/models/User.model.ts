@@ -61,6 +61,6 @@ userSchema.methods.comparePassword = async function (
 };
 
 const User: Model<IUser> =
-  mongoose.models.User || mongoose.model<IUser>("User", userSchema);
+  mongoose.models.User || mongoose.model<IUser>("User", userSchema,"vchatz_users");
 
 export default User;
