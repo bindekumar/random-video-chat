@@ -55,6 +55,14 @@ export default function AdminGuests() {
     pagination,
     search,
     setSearch,
+    dateFilter,
+    setDateFilter,
+    fromDate,
+    setFromDate,
+    toDate,
+    setToDate,
+    visitorType,
+    setVisitorType,
     loading,
     refreshing,
     error,
@@ -203,15 +211,82 @@ export default function AdminGuests() {
                 </p>
               </div>
 
-              <div className="relative w-full sm:max-w-xs">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="search"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search IP, city, browser..."
-                  className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-4 text-sm outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:bg-white focus:ring-4 focus:ring-blue-50"
-                />
+              <div className="flex w-full flex-col gap-3 sm:w-auto">
+                <div className="relative w-full sm:max-w-xs">
+                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    placeholder="Search IP, city, browser..."
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-4 text-sm outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:bg-white focus:ring-4 focus:ring-blue-50"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={dateFilter}
+                    onChange={(event) =>
+                      setDateFilter(
+                        event.target.value as
+                          | "all"
+                          | "today"
+                          | "yesterday"
+                          | "last7"
+                          | "last30"
+                          | "custom"
+                      )
+                    }
+                    className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 outline-none focus:border-blue-400"
+                  >
+                    <option value="all">All Dates</option>
+                    <option value="today">Today</option>
+                    <option value="yesterday">Yesterday</option>
+                    <option value="last7">Last 7 Days</option>
+                    <option value="last30">Last 30 Days</option>
+                    <option value="custom">Custom From-To</option>
+                  </select>
+
+                  <select
+                    value={visitorType}
+                    onChange={(event) =>
+                      setVisitorType(
+                        event.target.value as "all" | "new" | "active"
+                      )
+                    }
+                    className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 outline-none focus:border-blue-400"
+                  >
+                    <option value="all">All Visitors</option>
+                    <option value="new">New Visitors</option>
+                    <option value="active">Active Visitors</option>
+                  </select>
+                </div>
+
+                {dateFilter === "custom" && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="text-xs font-semibold text-slate-500">
+                      From
+                    </label>
+                    <input
+                      type="date"
+                      value={fromDate}
+                      max={toDate || undefined}
+                      onChange={(event) => setFromDate(event.target.value)}
+                      className="h-10 rounded-lg border border-slate-200 bg-white px-2 text-xs outline-none focus:border-blue-400"
+                    />
+
+                    <label className="text-xs font-semibold text-slate-500">
+                      To
+                    </label>
+                    <input
+                      type="date"
+                      value={toDate}
+                      min={fromDate || undefined}
+                      onChange={(event) => setToDate(event.target.value)}
+                      className="h-10 rounded-lg border border-slate-200 bg-white px-2 text-xs outline-none focus:border-blue-400"
+                    />
+                  </div>
+                )}
               </div>
             </div>
 
@@ -248,7 +323,7 @@ export default function AdminGuests() {
                           No guest visitors found
                         </p>
                         <p className="mt-1 text-xs text-slate-400">
-                          Try another search term.
+                          Try another search term or date filter.
                         </p>
                       </td>
                     </tr>
@@ -298,8 +373,7 @@ export default function AdminGuests() {
                               <span>
                                 {[visitor.city, visitor.state, visitor.country]
                                   .filter(
-                                    (value) =>
-                                      value && value !== "Unknown"
+                                    (value) => value && value !== "Unknown"
                                   )
                                   .join(", ") || "Unknown"}
                               </span>

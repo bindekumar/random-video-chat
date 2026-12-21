@@ -1,3 +1,4 @@
+
 import type {
   AdminGuestsResponse,
 } from "../types/admin-guests.types";
@@ -6,6 +7,9 @@ export interface AdminGuestsQuery {
   search: string;
   page: number;
   limit: number;
+  fromDate?: string;
+  toDate?: string;
+  visitorType?: "all" | "new" | "active";
 }
 
 export const adminGuestsService = {
@@ -17,6 +21,18 @@ export const adminGuestsService = {
       page: String(query.page),
       limit: String(query.limit),
     });
+
+    if (query.fromDate) {
+      params.set("fromDate", query.fromDate);
+    }
+
+    if (query.toDate) {
+      params.set("toDate", query.toDate);
+    }
+
+    if (query.visitorType) {
+      params.set("visitorType", query.visitorType);
+    }
 
     const response = await fetch(
       `/api/admin/guests?${params.toString()}`,
