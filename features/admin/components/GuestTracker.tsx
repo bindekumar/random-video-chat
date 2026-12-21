@@ -8,7 +8,11 @@ export default function GuestTracker() {
   const pathname = usePathname();
 
   useEffect(() => {
-    if (!pathname || pathname.startsWith("/admin") || pathname.startsWith("/api")) {
+    if (
+      !pathname ||
+      pathname.startsWith("/admin") ||
+      pathname.startsWith("/api")
+    ) {
       return;
     }
 
@@ -27,11 +31,13 @@ export default function GuestTracker() {
       }
     };
 
-    // Track immediately when page opens or changes.
-    trackVisitor();
+    // Track immediately when the page opens.
+    void trackVisitor();
 
     // Send heartbeat every 30 seconds.
-    const interval = window.setInterval(trackVisitor, 30_000);
+    const interval = window.setInterval(() => {
+      void trackVisitor();
+    }, 30_000);
 
     return () => {
       window.clearInterval(interval);
