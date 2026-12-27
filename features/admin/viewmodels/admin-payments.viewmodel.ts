@@ -15,6 +15,7 @@ const initialFilters: AdminPaymentFilters = {
   search: "",
   status: "",
   gateway: "",
+  approvalStatus: "",
   from: "",
   to: "",
 };
@@ -37,7 +38,11 @@ export function useAdminPaymentsViewModel() {
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [processingPaymentId, setProcessingPaymentId] =
+    useState<string | null>(null);
+
   const [error, setError] = useState("");
+  const [actionMessage, setActionMessage] = useState("");
 
   const fetchPayments = useCallback(
     async (page: number, silent = false) => {
@@ -114,7 +119,74 @@ export function useAdminPaymentsViewModel() {
       return;
     }
 
-    fetchPayments(page);
+    setPagination((previous) => ({
+      ...previous,
+      page,
+    }));
+  };
+
+  const approvePayment = async (paymentId: string) => {
+    try {
+      setProcessingPaymentId(paymentId);
+      setError("");
+      setActionMessage("");
+
+      const response =
+        await adminPaymentsListService.approvePayment(paymentId);
+
+      setActionMessage(
+        response.message || "Payment approved successfully."
+      );
+
+      await fetchPayments(pagination.page, true);
+
+      return true;
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Failed to approve payment."
+      );
+
+      return false;
+    } finally {
+      setProcessingPaymentId(null);
+    }
+  };
+
+  const rejectPayment = async (
+    paymentId: string,
+    rejectionReason: string
+  ) => {
+    try {
+      setProcessingPaymentId(paymentId);
+      setError("");
+      setActionMessage("");
+
+      const response =
+        await adminPaymentsListService.rejectPayment(
+          paymentId,
+          rejectionReason
+        );
+
+      setActionMessage(
+        response.message || "Payment rejected successfully."
+      );
+
+      await fetchPayments(pagination.page, true);
+
+      return true;
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Failed to reject payment."
+      );
+
+      return false;
+    } finally {
+      setProcessingPaymentId(null);
+    }
   };
 
   return {
@@ -123,10 +195,14 @@ export function useAdminPaymentsViewModel() {
     pagination,
     loading,
     refreshing,
+    processingPaymentId,
     error,
+    actionMessage,
     updateFilter,
     resetFilters,
     handleRefresh,
     handlePageChange,
+    approvePayment,
+    rejectPayment,
   };
 }

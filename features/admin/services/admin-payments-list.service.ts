@@ -10,6 +10,23 @@ interface GetPaymentsParams {
   limit: number;
 }
 
+interface PaymentApprovalResponse {
+  success: boolean;
+  message: string;
+  approvalStatus?: "approved" | "rejected";
+  subscriptionId?: string;
+}
+
+async function parseResponse<T>(response: Response): Promise<T> {
+  const data = await response.json();
+
+  if (!response.ok || !data.success) {
+    throw new Error(data.message || "Request failed.");
+  }
+
+  return data as T;
+}
+
 export const adminPaymentsListService = {
   async getPayments({
     filters,
@@ -33,6 +50,10 @@ export const adminPaymentsListService = {
       params.set("gateway", filters.gateway);
     }
 
+    if (filters.approvalStatus) {
+      params.set("approvalStatus", filters.approvalStatus);
+    }
+
     if (filters.from) {
       params.set("from", filters.from);
     }
@@ -53,14 +74,48 @@ export const adminPaymentsListService = {
       }
     );
 
-    const data = await response.json();
+    return parseResponse<AdminPaymentResponse>(response);
+  },
 
-    if (!response.ok || !data.success) {
-      throw new Error(
-        data.message || "Failed to fetch payments."
-      );
-    }
+  async approvePayment(
+    paymentId: string
+  ): Promise<PaymentApprovalResponse> {
+    const response = await fetch(
+      `/api/admin/payments/${paymentId}/approval`,
+      {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          action: "approve",
+        }),
+      }
+    );
 
-    return data as AdminPaymentResponse;
+    return parseResponse<PaymentApprovalResponse>(response);
+  },
+
+  async rejectPayment(
+    paymentId: string,
+    rejectionReason: string
+  ): Promise<PaymentApprovalResponse> {
+    const response = await fetch(
+      `/api/admin/payments/${paymentId}/approval`,
+      {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          action: "reject",
+          rejectionReason,
+        }),
+      }
+    );
+
+    return parseResponse<PaymentApprovalResponse>(response);
   },
 };

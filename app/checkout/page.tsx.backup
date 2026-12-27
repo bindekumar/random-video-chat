@@ -1,0 +1,310 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  ArrowLeft,
+  Crown,
+  CheckCircle2,
+  ShieldCheck,
+  Lock,
+  Loader2,
+  AlertCircle,
+} from "lucide-react";
+
+interface SubscriptionPlan {
+  _id: string;
+  name: string;
+  slug: string;
+  description: string;
+  billingCycle: "monthly" | "yearly" | "lifetime";
+  priceInPaise: number;
+  durationDays: number | null;
+  currency: "INR";
+  features: string[];
+}
+
+function formatPrice(priceInPaise: number) {
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 2,
+  }).format(priceInPaise / 100);
+}
+
+function billingLabel(cycle: SubscriptionPlan["billingCycle"]) {
+  switch (cycle) {
+    case "monthly":
+      return "Monthly Billing";
+    case "yearly":
+      return "Yearly Billing";
+    case "lifetime":
+      return "Lifetime Access";
+    default:
+      return cycle;
+  }
+}
+
+export default function CheckoutPage() {
+  const [plan, setPlan] = useState<SubscriptionPlan | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let isMounted = true;
+
+    async function loadPlan() {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const planId = params.get("planId");
+        const planSlug = params.get("plan");
+
+        if (!planId && !planSlug) {
+          throw new Error("Please select a subscription plan first.");
+        }
+
+        const response = await fetch("/api/subscriptions/plans", {
+          cache: "no-store",
+        });
+
+        const data = await response.json();
+
+        if (!response.ok || !data.success || !Array.isArray(data.plans)) {
+          throw new Error(data.message || "Unable to load subscription plans.");
+        }
+
+        const selectedPlan = data.plans.find(
+          (item: SubscriptionPlan) =>
+            (planId && item._id === planId) ||
+            (planSlug && item.slug === planSlug)
+        );
+
+        if (!selectedPlan) {
+          throw new Error("This plan is unavailable or no longer active.");
+        }
+
+        if (isMounted) {
+          setPlan(selectedPlan);
+          setError("");
+        }
+      } catch (err) {
+        if (isMounted) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Something went wrong while loading the plan."
+          );
+        }
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
+      }
+    }
+
+    loadPlan();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  return (
+    <div className="relative flex min-h-screen flex-col justify-between overflow-hidden bg-zinc-950 font-sans text-zinc-100 antialiased">
+      <div className="pointer-events-none absolute -top-40 left-1/2 h-[500px] w-[700px] -translate-x-1/2 rounded-full bg-amber-500/10 blur-[140px]" />
+      <div className="pointer-events-none absolute bottom-0 right-0 h-[400px] w-[400px] rounded-full bg-blue-600/10 blur-[140px]" />
+
+      <div>
+        <header className="sticky top-0 z-50 border-b border-zinc-800/80 bg-zinc-950/60 backdrop-blur-xl">
+          <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
+            <Link
+              href="/premium"
+              className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900/50 px-3.5 py-2 text-xs font-medium text-zinc-300 transition-all hover:bg-zinc-800 hover:text-white"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span>Back to Plans</span>
+            </Link>
+
+            <div className="flex items-center gap-2 text-xs font-semibold text-zinc-400">
+              <Lock className="h-3.5 w-3.5 text-emerald-400" />
+              <span>Secure Checkout</span>
+            </div>
+          </div>
+        </header>
+
+        <main className="relative z-10 mx-auto max-w-6xl px-6 py-10">
+          <div className="mb-8">
+            <h1 className="text-2xl font-bold tracking-tight text-white md:text-3xl">
+              Complete Your Order
+            </h1>
+            <p className="mt-2 text-sm text-zinc-400">
+              Review your selected subscription plan.
+            </p>
+          </div>
+
+          {loading ? (
+            <div className="flex min-h-64 items-center justify-center gap-3 text-sm text-zinc-400">
+              <Loader2 className="h-5 w-5 animate-spin" />
+              Loading selected plan...
+            </div>
+          ) : error ? (
+            <div className="mx-auto max-w-xl rounded-3xl border border-red-500/20 bg-red-500/5 p-8 text-center">
+              <AlertCircle className="mx-auto h-10 w-10 text-red-400" />
+              <h2 className="mt-4 text-lg font-bold text-white">
+                Checkout unavailable
+              </h2>
+              <p className="mt-2 text-sm text-zinc-400">{error}</p>
+              <Link
+                href="/premium"
+                className="mt-6 inline-flex rounded-xl bg-amber-500 px-5 py-3 text-sm font-bold text-zinc-950 hover:bg-amber-400"
+              >
+                Choose a Plan
+              </Link>
+            </div>
+          ) : plan ? (
+            <div className="grid gap-8 lg:grid-cols-12">
+              <section className="space-y-6 lg:col-span-7">
+                <div className="rounded-3xl border border-zinc-800/80 bg-zinc-900/40 p-6 backdrop-blur-xl">
+                  <div className="flex items-center gap-3">
+                    <ShieldCheck className="h-6 w-6 text-emerald-400" />
+                    <div>
+                      <h2 className="text-base font-bold text-white">
+                        Payment Information
+                      </h2>
+                      <p className="mt-1 text-xs text-zinc-400">
+                        Secure payment setup will be available in the next step.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-950/60 p-5">
+                    <p className="text-sm font-semibold text-white">
+                      No payment has been collected.
+                    </p>
+                    <p className="mt-2 text-xs leading-6 text-zinc-400">
+                      Your selected plan is displayed below. Payment gateway
+                      integration and server-side payment verification will be
+                      configured separately.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled
+                    className="mt-6 flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-2xl bg-zinc-700 px-6 py-3.5 text-sm font-bold text-zinc-400"
+                  >
+                    <Lock className="h-4 w-4" />
+                    Payment Integration Coming Next
+                  </button>
+                </div>
+              </section>
+
+              <aside className="space-y-6 lg:col-span-5">
+                <div className="rounded-3xl border border-amber-500/30 bg-gradient-to-b from-amber-500/10 via-zinc-900/60 to-zinc-900/80 p-6 backdrop-blur-2xl">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <Crown className="h-5 w-5 text-amber-400" />
+                      <h2 className="text-lg font-bold text-white">
+                        {plan.name}
+                      </h2>
+                    </div>
+
+                    <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[10px] font-bold uppercase text-amber-400">
+                      {billingLabel(plan.billingCycle)}
+                    </span>
+                  </div>
+
+                  {plan.description && (
+                    <p className="mt-4 text-sm leading-6 text-zinc-400">
+                      {plan.description}
+                    </p>
+                  )}
+
+                  <div className="mt-6">
+                    <p className="text-xs text-zinc-400">Plan Price</p>
+                    <p className="mt-1 text-3xl font-bold text-amber-400">
+                      {formatPrice(plan.priceInPaise)}
+                    </p>
+                    <p className="mt-1 text-xs text-zinc-500">
+                      {plan.billingCycle === "monthly"
+                        ? "Billed monthly"
+                        : plan.billingCycle === "yearly"
+                          ? "Billed yearly"
+                          : "One-time lifetime price"}
+                    </p>
+                  </div>
+
+                  <hr className="my-6 border-zinc-800/80" />
+
+                  <h3 className="text-sm font-semibold text-white">
+                    Included Features
+                  </h3>
+
+                  {plan.features.length > 0 ? (
+                    <ul className="mt-4 space-y-3">
+                      {plan.features.map((feature, index) => (
+                        <li
+                          key={`${index}-${feature}`}
+                          className="flex items-start gap-2.5 text-sm text-zinc-300"
+                        >
+                          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                          <span>{feature}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-3 text-xs text-zinc-500">
+                      No features have been added to this plan yet.
+                    </p>
+                  )}
+
+                  <hr className="my-6 border-zinc-800/80" />
+
+                  <div className="flex justify-between gap-4 text-sm">
+                    <span className="text-zinc-400">Duration</span>
+                    <span className="text-right font-medium text-white">
+                      {plan.billingCycle === "lifetime"
+                        ? "Lifetime"
+                        : plan.durationDays
+                          ? `${plan.durationDays} days`
+                          : billingLabel(plan.billingCycle)}
+                    </span>
+                  </div>
+
+                  <div className="mt-4 flex justify-between gap-4 border-t border-zinc-800 pt-4 text-base font-bold">
+                    <span className="text-white">Total Due</span>
+                    <span className="text-amber-400">
+                      {formatPrice(plan.priceInPaise)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/40 p-4">
+                  <div className="flex items-center gap-3">
+                    <ShieldCheck className="h-6 w-6 shrink-0 text-emerald-400" />
+                    <div className="text-xs">
+                      <p className="font-semibold text-white">
+                        Secure Payment Process
+                      </p>
+                      <p className="mt-1 text-zinc-400">
+                        Subscription activation will happen only after payment
+                        verification.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </aside>
+            </div>
+          ) : null}
+        </main>
+      </div>
+
+      <footer className="relative z-10 border-t border-zinc-800/80 bg-zinc-950/80 py-6">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 text-xs text-zinc-500">
+          <span>© {new Date().getFullYear()} VChatz. All rights reserved.</span>
+          <span>Secure Checkout</span>
+        </div>
+      </footer>
+    </div>
+  );
+}

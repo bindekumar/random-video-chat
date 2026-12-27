@@ -8,7 +8,14 @@ export type AdminPaymentStatus =
 export type AdminPaymentGateway =
   | "razorpay"
   | "stripe"
-  | "manual";
+  | "manual"
+  | "demo";
+
+export type AdminPaymentApprovalStatus =
+  | "not_required"
+  | "pending"
+  | "approved"
+  | "rejected";
 
 export interface AdminPaymentUser {
   _id: string;
@@ -27,6 +34,12 @@ export interface AdminPaymentSubscription {
   status: "active" | "expired" | "cancelled" | "suspended";
 }
 
+export interface AdminPaymentReviewer {
+  _id: string;
+  username?: string;
+  email?: string;
+}
+
 export interface AdminPaymentRecord {
   _id: string;
   userId: AdminPaymentUser | null;
@@ -38,6 +51,11 @@ export interface AdminPaymentRecord {
 
   status: AdminPaymentStatus;
   gateway: AdminPaymentGateway;
+  approvalStatus: AdminPaymentApprovalStatus;
+
+  reviewedBy: AdminPaymentReviewer | null;
+  reviewedAt: string | null;
+  rejectionReason: string | null;
 
   paymentReference: string | null;
   gatewayOrderId: string | null;
@@ -56,6 +74,7 @@ export interface AdminPaymentFilters {
   search: string;
   status: string;
   gateway: string;
+  approvalStatus: string;
   from: string;
   to: string;
 }

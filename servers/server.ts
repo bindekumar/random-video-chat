@@ -20,7 +20,7 @@ const allowedOrigins = [
 ].filter(Boolean) as string[];
 
 // Create Socket.IO Server
-const io = new Server(server, {
+const io = new Server(server,{
   cors: {
     origin: allowedOrigins,
     methods: ["GET", "POST"],
@@ -51,6 +51,7 @@ async function startServer() {
       console.log(`🚀 Server Running on Port ${PORT}`);
       console.log("=================================");
     });
+    
   } catch (error) {
     console.error("❌ Failed to start server");
     console.error(error);

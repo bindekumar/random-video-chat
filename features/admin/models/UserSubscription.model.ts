@@ -1,5 +1,4 @@
-
-import mongoose, { Document, Model, Schema, Types } from "mongoose";
+﻿import mongoose, { Document, Model, Schema, Types } from "mongoose";
 
 export type SubscriptionStatus =
   | "active"
@@ -10,7 +9,8 @@ export type SubscriptionStatus =
 export type SubscriptionSource =
   | "manual"
   | "razorpay"
-  | "stripe";
+  | "stripe"
+  | "demo";
 
 export interface IUserSubscription extends Document {
   userId: Types.ObjectId;
@@ -61,7 +61,7 @@ const userSubscriptionSchema = new Schema<IUserSubscription>(
 
     source: {
       type: String,
-      enum: ["manual", "razorpay", "stripe"],
+      enum: ["manual", "razorpay", "stripe", "demo"],
       required: true,
     },
 

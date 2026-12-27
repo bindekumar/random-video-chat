@@ -15,6 +15,9 @@ import {
   ChevronRight,
   Calendar,
   User,
+  ShieldCheck,
+  Ban,
+  AlertCircle,
 } from "lucide-react";
 
 import AdminSidebar from "@/features/admin/components/AdminSidebar";
@@ -59,6 +62,48 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
+function ApprovalBadge({ status }: { status: string }) {
+  const styles: Record<string, string> = {
+    pending: "bg-amber-100 text-amber-700",
+    approved: "bg-green-100 text-green-700",
+    rejected: "bg-red-100 text-red-700",
+    not_required: "bg-gray-100 text-gray-600",
+  };
+
+  const labels: Record<string, string> = {
+    pending: "Pending Approval",
+    approved: "Approved",
+    rejected: "Rejected",
+    not_required: "Not Required",
+  };
+
+  return (
+    <span
+      className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${
+        styles[status] || "bg-gray-100 text-gray-600"
+      }`}
+    >
+      {labels[status] || status}
+    </span>
+  );
+}
+
+function GatewayBadge({ gateway }: { gateway: string }) {
+  const isDemo = gateway === "demo";
+
+  return (
+    <span
+      className={`inline-flex rounded-lg px-2.5 py-1 text-xs font-semibold capitalize ${
+        isDemo
+          ? "border border-orange-200 bg-orange-50 text-orange-700"
+          : "bg-gray-100 text-gray-700"
+      }`}
+    >
+      {isDemo ? "DEMO" : gateway}
+    </span>
+  );
+}
+
 export default function AdminPayments() {
   const {
     records,
@@ -66,22 +111,40 @@ export default function AdminPayments() {
     pagination,
     loading,
     refreshing,
+    processingPaymentId,
     error,
+    actionMessage,
     updateFilter,
     resetFilters,
     handleRefresh,
     handlePageChange,
+    approvePayment,
+    rejectPayment,
   } = useAdminPaymentsViewModel();
 
   const stats = useMemo(() => {
     return {
       total: pagination.total,
-      success: records.filter((item) => item.status === "success").length,
-      pending: records.filter((item) => item.status === "pending").length,
-      failed: records.filter((item) => item.status === "failed").length,
+      success: records.filter(
+        (item) => item.status === "success"
+      ).length,
+      pending: records.filter(
+        (item) => item.status === "pending"
+      ).length,
+      failed: records.filter(
+        (item) => item.status === "failed"
+      ).length,
+      pendingApproval: records.filter(
+        (item) =>
+          item.status === "success" &&
+          item.approvalStatus === "pending"
+      ).length,
       revenue: records
         .filter((item) => item.status === "success")
-        .reduce((sum, item) => sum + item.amountInPaise, 0),
+        .reduce(
+          (sum, item) => sum + item.amountInPaise,
+          0
+        ),
     };
   }, [records, pagination.total]);
 
@@ -105,6 +168,12 @@ export default function AdminPayments() {
       color: "bg-emerald-100 text-emerald-600",
     },
     {
+      title: "Pending Approval",
+      value: stats.pendingApproval,
+      icon: ShieldCheck,
+      color: "bg-amber-100 text-amber-600",
+    },
+    {
       title: "Pending",
       value: stats.pending,
       icon: Clock,
@@ -117,6 +186,36 @@ export default function AdminPayments() {
       color: "bg-red-100 text-red-600",
     },
   ];
+
+  const handleApprove = async (paymentId: string) => {
+    const confirmed = window.confirm(
+      "Are you sure you want to approve this payment? This will activate the user's subscription."
+    );
+
+    if (!confirmed) return;
+
+    await approvePayment(paymentId);
+  };
+
+  const handleReject = async (paymentId: string) => {
+    const reason = window.prompt(
+      "Enter the reason for rejecting this payment:"
+    );
+
+    if (reason === null) return;
+
+    if (!reason.trim()) {
+      window.alert("Rejection reason is required.");
+      return;
+    }
+
+    if (reason.trim().length > 500) {
+      window.alert("Rejection reason cannot exceed 500 characters.");
+      return;
+    }
+
+    await rejectPayment(paymentId, reason.trim());
+  };
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -132,11 +231,13 @@ export default function AdminPayments() {
                 <p className="text-sm font-medium text-blue-100">
                   ADMINISTRATION
                 </p>
+
                 <h1 className="mt-1 text-3xl font-bold">
                   Payments Management
                 </h1>
+
                 <p className="mt-2 text-sm text-blue-100">
-                  Monitor transactions, revenue and payment activity.
+                  Monitor transactions, revenue and approve user subscriptions.
                 </p>
               </div>
 
@@ -155,7 +256,7 @@ export default function AdminPayments() {
           </div>
 
           {/* Statistics */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
             {statCards.map((card) => {
               const Icon = card.icon;
 
@@ -164,11 +265,12 @@ export default function AdminPayments() {
                   key={card.title}
                   className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm"
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <div>
                       <p className="text-sm text-gray-500">
                         {card.title}
                       </p>
+
                       <h2 className="mt-2 text-xl font-bold text-gray-900">
                         {card.value}
                       </h2>
@@ -183,6 +285,28 @@ export default function AdminPayments() {
             })}
           </div>
 
+          {/* Approval Information */}
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
+            <div className="flex items-start gap-3">
+              <AlertCircle
+                size={22}
+                className="mt-0.5 shrink-0 text-amber-600"
+              />
+
+              <div>
+                <h3 className="font-bold text-amber-900">
+                  Subscription Approval Required
+                </h3>
+
+                <p className="mt-1 text-sm text-amber-800">
+                  Successful Demo and Razorpay payments remain pending
+                  until an administrator approves them. A subscription
+                  is activated only after approval.
+                </p>
+              </div>
+            </div>
+          </div>
+
           {/* Filters */}
           <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
@@ -190,8 +314,9 @@ export default function AdminPayments() {
                 <h2 className="text-lg font-bold text-gray-900">
                   Payment Records
                 </h2>
+
                 <p className="mt-1 text-sm text-gray-500">
-                  Search and filter payment transactions.
+                  Search, filter and review payment transactions.
                 </p>
               </div>
 
@@ -204,12 +329,15 @@ export default function AdminPayments() {
               </button>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+
+              {/* Search */}
               <div className="relative">
                 <Search
                   size={17}
                   className="absolute left-3 top-3 text-gray-400"
                 />
+
                 <input
                   type="text"
                   placeholder="Search user / transaction"
@@ -221,6 +349,7 @@ export default function AdminPayments() {
                 />
               </div>
 
+              {/* Payment Status */}
               <select
                 value={filters.status}
                 onChange={(e) =>
@@ -228,13 +357,14 @@ export default function AdminPayments() {
                 }
                 className="rounded-xl border border-gray-200 px-3 py-2.5 text-sm text-gray-700 outline-none focus:border-blue-500"
               >
-                <option value="">All Status</option>
+                <option value="">All Payment Status</option>
                 <option value="success">Success</option>
                 <option value="pending">Pending</option>
                 <option value="failed">Failed</option>
                 <option value="refunded">Refunded</option>
               </select>
 
+              {/* Gateway */}
               <select
                 value={filters.gateway}
                 onChange={(e) =>
@@ -243,11 +373,28 @@ export default function AdminPayments() {
                 className="rounded-xl border border-gray-200 px-3 py-2.5 text-sm text-gray-700 outline-none focus:border-blue-500"
               >
                 <option value="">All Gateways</option>
+                <option value="demo">Demo</option>
                 <option value="razorpay">Razorpay</option>
                 <option value="stripe">Stripe</option>
                 <option value="manual">Manual</option>
               </select>
 
+              {/* Approval Status */}
+              <select
+                value={filters.approvalStatus}
+                onChange={(e) =>
+                  updateFilter("approvalStatus", e.target.value)
+                }
+                className="rounded-xl border border-gray-200 px-3 py-2.5 text-sm text-gray-700 outline-none focus:border-blue-500"
+              >
+                <option value="">All Approval Status</option>
+                <option value="pending">Pending Approval</option>
+                <option value="approved">Approved</option>
+                <option value="rejected">Rejected</option>
+                <option value="not_required">Not Required</option>
+              </select>
+
+              {/* From */}
               <input
                 type="date"
                 value={filters.from}
@@ -258,6 +405,7 @@ export default function AdminPayments() {
                 aria-label="From date"
               />
 
+              {/* To */}
               <input
                 type="date"
                 value={filters.to}
@@ -270,6 +418,13 @@ export default function AdminPayments() {
             </div>
           </div>
 
+          {/* Success Message */}
+          {actionMessage && (
+            <div className="rounded-xl border border-green-200 bg-green-50 p-4 text-sm font-medium text-green-700">
+              {actionMessage}
+            </div>
+          )}
+
           {/* Error */}
           {error && (
             <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
@@ -280,7 +435,7 @@ export default function AdminPayments() {
           {/* Table */}
           <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1100px] text-left">
+              <table className="w-full min-w-[1450px] text-left">
                 <thead className="bg-gray-50 text-xs uppercase tracking-wider text-gray-500">
                   <tr>
                     <th className="px-5 py-4">User</th>
@@ -288,8 +443,10 @@ export default function AdminPayments() {
                     <th className="px-5 py-4">Amount</th>
                     <th className="px-5 py-4">Gateway</th>
                     <th className="px-5 py-4">Transaction ID</th>
-                    <th className="px-5 py-4">Status</th>
+                    <th className="px-5 py-4">Payment Status</th>
+                    <th className="px-5 py-4">Approval Status</th>
                     <th className="px-5 py-4">Payment Date</th>
+                    <th className="px-5 py-4">Actions</th>
                   </tr>
                 </thead>
 
@@ -297,7 +454,7 @@ export default function AdminPayments() {
                   {loading ? (
                     <tr>
                       <td
-                        colSpan={7}
+                        colSpan={9}
                         className="px-5 py-12 text-center text-gray-500"
                       >
                         Loading payments...
@@ -306,95 +463,190 @@ export default function AdminPayments() {
                   ) : records.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={7}
+                        colSpan={9}
                         className="px-5 py-12 text-center"
                       >
                         <CreditCard
                           size={38}
                           className="mx-auto mb-3 text-gray-300"
                         />
+
                         <p className="font-semibold text-gray-700">
                           No payments found
                         </p>
+
                         <p className="mt-1 text-sm text-gray-400">
                           Payment records will appear here.
                         </p>
                       </td>
                     </tr>
                   ) : (
-                    records.map((payment) => (
-                      <tr
-                        key={payment._id}
-                        className="transition hover:bg-gray-50"
-                      >
-                        <td className="px-5 py-4">
-                          <div className="flex items-center gap-2">
-                            <div className="rounded-full bg-blue-50 p-2 text-blue-600">
-                              <User size={16} />
+                    records.map((payment) => {
+                      const canReview =
+                        payment.status === "success" &&
+                        payment.approvalStatus === "pending";
+
+                      const isProcessing =
+                        processingPaymentId === payment._id;
+
+                      return (
+                        <tr
+                          key={payment._id}
+                          className="transition hover:bg-gray-50"
+                        >
+                          {/* User */}
+                          <td className="px-5 py-4">
+                            <div className="flex items-center gap-2">
+                              <div className="rounded-full bg-blue-50 p-2 text-blue-600">
+                                <User size={16} />
+                              </div>
+
+                              <div>
+                                <p className="font-semibold text-gray-800">
+                                  {payment.userId?.username || "Unknown User"}
+                                </p>
+
+                                <p className="text-xs text-gray-500">
+                                  {payment.userId?.email || "—"}
+                                </p>
+                              </div>
                             </div>
+                          </td>
+
+                          {/* Plan */}
+                          <td className="px-5 py-4">
+                            <p className="font-medium text-gray-800">
+                              {payment.planId?.name || "Unknown Plan"}
+                            </p>
+
+                            <p className="text-xs capitalize text-gray-500">
+                              {payment.planId?.billingCycle || "—"}
+                            </p>
+                          </td>
+
+                          {/* Amount */}
+                          <td className="px-5 py-4 font-semibold text-gray-900">
+                            {formatAmount(payment.amountInPaise)}
+                          </td>
+
+                          {/* Gateway */}
+                          <td className="px-5 py-4">
+                            <GatewayBadge gateway={payment.gateway} />
+
+                            {payment.gateway === "demo" && (
+                              <p className="mt-1 text-xs text-orange-600">
+                                Test payment
+                              </p>
+                            )}
+                          </td>
+
+                          {/* Transaction ID */}
+                          <td className="px-5 py-4">
+                            <p className="max-w-[170px] truncate text-xs text-gray-600">
+                              {payment.gatewayPaymentId ||
+                                payment.paymentReference ||
+                                payment.gatewayOrderId ||
+                                "—"}
+                            </p>
+                          </td>
+
+                          {/* Payment Status */}
+                          <td className="px-5 py-4">
                             <div>
-                              <p className="font-semibold text-gray-800">
-                                {payment.userId?.username || "Unknown User"}
-                              </p>
-                              <p className="text-xs text-gray-500">
-                                {payment.userId?.email || "—"}
-                              </p>
+                              <StatusBadge status={payment.status} />
+
+                              {payment.failureReason && (
+                                <p className="mt-1 max-w-[150px] truncate text-xs text-red-500">
+                                  {payment.failureReason}
+                                </p>
+                              )}
                             </div>
-                          </div>
-                        </td>
+                          </td>
 
-                        <td className="px-5 py-4">
-                          <p className="font-medium text-gray-800">
-                            {payment.planId?.name || "Unknown Plan"}
-                          </p>
-                          <p className="text-xs capitalize text-gray-500">
-                            {payment.planId?.billingCycle || "—"}
-                          </p>
-                        </td>
+                          {/* Approval Status */}
+                          <td className="px-5 py-4">
+                            <div className="space-y-2">
+                              <ApprovalBadge
+                                status={payment.approvalStatus}
+                              />
 
-                        <td className="px-5 py-4 font-semibold text-gray-900">
-                          {formatAmount(payment.amountInPaise)}
-                        </td>
+                              {payment.approvalStatus === "rejected" &&
+                                payment.rejectionReason && (
+                                  <p
+                                    className="max-w-[180px] text-xs text-red-600"
+                                    title={payment.rejectionReason}
+                                  >
+                                    Reason: {payment.rejectionReason}
+                                  </p>
+                                )}
 
-                        <td className="px-5 py-4">
-                          <span className="rounded-lg bg-gray-100 px-2.5 py-1 text-xs font-medium capitalize text-gray-700">
-                            {payment.gateway}
-                          </span>
-                        </td>
+                              {payment.reviewedAt && (
+                                <p className="text-xs text-gray-400">
+                                  {formatDate(payment.reviewedAt)}
+                                </p>
+                              )}
+                            </div>
+                          </td>
 
-                        <td className="px-5 py-4">
-                          <p className="max-w-[170px] truncate text-xs text-gray-600">
-                            {payment.gatewayPaymentId ||
-                              payment.paymentReference ||
-                              payment.gatewayOrderId ||
-                              "—"}
-                          </p>
-                        </td>
+                          {/* Payment Date */}
+                          <td className="px-5 py-4 text-sm text-gray-600">
+                            <div className="flex items-center gap-2">
+                              <Calendar
+                                size={15}
+                                className="text-gray-400"
+                              />
 
-                        <td className="px-5 py-4">
-                          <div>
-                            <StatusBadge status={payment.status} />
-                            {payment.failureReason && (
-                              <p className="mt-1 max-w-[150px] truncate text-xs text-red-500">
-                                {payment.failureReason}
-                              </p>
+                              {formatDate(
+                                payment.paidAt || payment.createdAt
+                              )}
+                            </div>
+                          </td>
+
+                          {/* Actions */}
+                          <td className="px-5 py-4">
+                            {canReview ? (
+                              <div className="flex flex-col gap-2">
+                                <button
+                                  onClick={() =>
+                                    handleApprove(payment._id)
+                                  }
+                                  disabled={!!processingPaymentId}
+                                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-600 px-3 py-2 text-xs font-semibold text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                  <CheckCircle2 size={14} />
+                                  {isProcessing ? "Processing..." : "Approve"}
+                                </button>
+
+                                <button
+                                  onClick={() =>
+                                    handleReject(payment._id)
+                                  }
+                                  disabled={!!processingPaymentId}
+                                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                  <Ban size={14} />
+                                  Reject
+                                </button>
+                              </div>
+                            ) : payment.approvalStatus === "approved" ? (
+                              <span className="inline-flex items-center gap-1 text-xs font-semibold text-green-700">
+                                <ShieldCheck size={15} />
+                                Subscription Approved
+                              </span>
+                            ) : payment.approvalStatus === "rejected" ? (
+                              <span className="inline-flex items-center gap-1 text-xs font-semibold text-red-600">
+                                <XCircle size={15} />
+                                Rejected
+                              </span>
+                            ) : (
+                              <span className="text-xs text-gray-400">
+                                No action available
+                              </span>
                             )}
-                          </div>
-                        </td>
-
-                        <td className="px-5 py-4 text-sm text-gray-600">
-                          <div className="flex items-center gap-2">
-                            <Calendar
-                              size={15}
-                              className="text-gray-400"
-                            />
-                            {formatDate(
-                              payment.paidAt || payment.createdAt
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>

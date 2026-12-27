@@ -1,36 +1,37 @@
-
-import { NextRequest, NextResponse } from "next/server";
+﻿import { NextRequest, NextResponse } from "next/server";
 
 import { connectToDatabase } from "@/infrastructure/database/connection";
 import { verifyAdminRequest } from "@/lib/admin/adminAuth";
 
 import Payment from "@/features/admin/models/Payment.model";
-
-import mongoose from "mongoose";
+import SubscriptionPlan from "@/features/admin/models/SubscriptionPlan.model";
+import UserSubscription from "@/features/admin/models/UserSubscription.model";
+import User from "@/features/auth/models/User.model";
 
 export async function GET(req: NextRequest) {
   try {
-    const admin = await verifyAdminRequest(req);
+    const auth = await verifyAdminRequest(req);
 
-    if (!admin) {
+    if (!auth.ok) {
       return NextResponse.json(
         {
           success: false,
-          message: "Unauthorized access.",
+          message: auth.message,
         },
-        { status: 401 }
+        { status: auth.status }
       );
     }
 
     await connectToDatabase();
 
+    // Explicitly register models used by Mongoose populate.
+    void SubscriptionPlan;
+    void UserSubscription;
+    void User;
+
     const { searchParams } = new URL(req.url);
 
-    const page = Math.max(
-      1,
-      Number(searchParams.get("page")) || 1
-    );
-
+    const page = Math.max(1, Number(searchParams.get("page")) || 1);
     const limit = Math.min(
       100,
       Math.max(1, Number(searchParams.get("limit")) || 10)
@@ -39,18 +40,21 @@ export async function GET(req: NextRequest) {
     const search = searchParams.get("search")?.trim() || "";
     const status = searchParams.get("status") || "";
     const gateway = searchParams.get("gateway") || "";
+    const approvalStatus = searchParams.get("approvalStatus") || "";
     const from = searchParams.get("from") || "";
     const to = searchParams.get("to") || "";
 
     const filter: Record<string, unknown> = {};
 
     if (search) {
-      const matchingUsers = await mongoose.model("User").find({
+      const matchingUsers = await User.find({
         $or: [
           { username: { $regex: search, $options: "i" } },
           { email: { $regex: search, $options: "i" } },
         ],
-      }).select("_id").lean();
+      })
+        .select("_id")
+        .lean();
 
       filter.$or = [
         { paymentReference: { $regex: search, $options: "i" } },
@@ -58,7 +62,7 @@ export async function GET(req: NextRequest) {
         { gatewayPaymentId: { $regex: search, $options: "i" } },
         {
           userId: {
-            $in: matchingUsers.map((user: { _id: unknown }) => user._id),
+            $in: matchingUsers.map((user) => user._id),
           },
         },
       ];
@@ -68,8 +72,16 @@ export async function GET(req: NextRequest) {
       filter.status = status;
     }
 
-    if (["razorpay", "stripe", "manual"].includes(gateway)) {
+    if (["razorpay", "stripe", "manual", "demo"].includes(gateway)) {
       filter.gateway = gateway;
+    }
+
+    if (
+      ["not_required", "pending", "approved", "rejected"].includes(
+        approvalStatus
+      )
+    ) {
+      filter.approvalStatus = approvalStatus;
     }
 
     if (from || to) {
@@ -107,8 +119,21 @@ export async function GET(req: NextRequest) {
     const [records, total] = await Promise.all([
       Payment.find(filter)
         .populate("userId", "username email")
-        .populate("planId", "name billingCycle")
-        .populate("subscriptionId", "status")
+        .populate({
+          path: "planId",
+          model: SubscriptionPlan,
+          select: "name billingCycle",
+        })
+        .populate({
+          path: "subscriptionId",
+          model: UserSubscription,
+          select: "status",
+        })
+        .populate({
+          path: "reviewedBy",
+          model: User,
+          select: "username email",
+        })
         .select("-gatewaySignature -metadata")
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)

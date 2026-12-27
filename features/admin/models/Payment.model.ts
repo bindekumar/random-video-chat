@@ -1,5 +1,4 @@
-
-import mongoose, { Document, Model, Schema, Types } from "mongoose";
+﻿import mongoose, { Document, Model, Schema, Types } from "mongoose";
 
 export type PaymentStatus =
   | "pending"
@@ -10,7 +9,14 @@ export type PaymentStatus =
 export type PaymentGateway =
   | "razorpay"
   | "stripe"
-  | "manual";
+  | "manual"
+  | "demo";
+
+export type PaymentApprovalStatus =
+  | "not_required"
+  | "pending"
+  | "approved"
+  | "rejected";
 
 export interface IPayment extends Document {
   userId: Types.ObjectId;
@@ -22,6 +28,11 @@ export interface IPayment extends Document {
 
   status: PaymentStatus;
   gateway: PaymentGateway;
+
+  approvalStatus: PaymentApprovalStatus;
+  reviewedBy: Types.ObjectId | null;
+  reviewedAt: Date | null;
+  rejectionReason: string;
 
   paymentReference: string | null;
   gatewayOrderId: string | null;
@@ -87,8 +98,33 @@ const paymentSchema = new Schema<IPayment>(
 
     gateway: {
       type: String,
-      enum: ["razorpay", "stripe", "manual"],
+      enum: ["razorpay", "stripe", "manual", "demo"],
       required: true,
+    },
+
+    approvalStatus: {
+      type: String,
+      enum: ["not_required", "pending", "approved", "rejected"],
+      default: "not_required",
+      required: true,
+      index: true,
+    },
+
+    reviewedBy: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    reviewedAt: {
+      type: Date,
+      default: null,
+    },
+
+    rejectionReason: {
+      type: String,
+      default: "",
+      maxlength: 500,
     },
 
     paymentReference: {
@@ -148,11 +184,27 @@ const paymentSchema = new Schema<IPayment>(
   }
 );
 
+// General indexes
 paymentSchema.index({ createdAt: -1 });
 paymentSchema.index({ userId: 1, createdAt: -1 });
 paymentSchema.index({ status: 1, createdAt: -1 });
 paymentSchema.index({ gateway: 1, createdAt: -1 });
+paymentSchema.index({ approvalStatus: 1, createdAt: -1 });
 
+// Prevent duplicate pending Demo Payments for the same user and plan.
+paymentSchema.index(
+  { userId: 1, planId: 1 },
+  {
+    unique: true,
+    name: "unique_pending_demo_payment_per_user_plan",
+    partialFilterExpression: {
+      gateway: "demo",
+      approvalStatus: "pending",
+    },
+  }
+);
+
+// Prevent duplicate Razorpay gateway payment IDs.
 paymentSchema.index(
   { gatewayPaymentId: 1 },
   {
