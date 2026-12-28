@@ -9,6 +9,11 @@ import {
 } from "@/features/video-call/constants/video-call.constants";
 
 import type {
+  Gender,
+  GenderPreference,
+} from "@/features/matching/types/matching.types";
+
+import type {
   VideoMessage,
   MatchFoundPayload,
   VideoOfferPayload,
@@ -66,8 +71,38 @@ export function deleteVideoChatMessage(
   socket.emit(SOCKET_EVENTS.DELETE_MESSAGE, payload);
 }
 
+/**
+ * Start searching for the next video stranger.
+ * Preserve the user's own gender and selected partner preference.
+ */
 export function startNextVideoStranger(roomId: string): void {
   const currentUser = getCurrentUser();
+
+  const savedGender =
+    typeof window !== "undefined"
+      ? sessionStorage.getItem("vchatz_own_gender")
+      : null;
+
+  const savedPreference =
+    typeof window !== "undefined"
+      ? sessionStorage.getItem(
+          "vchatz_partner_gender_preference"
+        )
+      : null;
+
+  // User's own gender must be male or female.
+  const gender: Gender =
+  savedGender === "female" || savedGender === "male"
+    ? savedGender
+    : "male";
+
+  // Partner preference can be female, male, or any.
+  const partnerGenderPreference: GenderPreference =
+    savedPreference === "female" ||
+    savedPreference === "male" ||
+    savedPreference === "any"
+      ? savedPreference
+      : "any";
 
   leaveVideoRoom(roomId);
 
@@ -76,7 +111,8 @@ export function startNextVideoStranger(roomId: string): void {
     userId: currentUser.userId ?? undefined,
     username: currentUser.username || "Guest",
     type: VIDEO_DEFAULTS.CHAT_TYPE,
-    gender: VIDEO_DEFAULTS.GENDER,
+    gender,
+    partnerGenderPreference,
     isGuest: currentUser.isGuest,
   });
 }

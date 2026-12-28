@@ -2,7 +2,8 @@
 "use client";
 
 import Image from "next/image";
-import { Mars, Venus, Video, Check } from "lucide-react";
+import Link from "next/link";
+import { Mars, Venus, Video, Check, Crown } from "lucide-react";
 
 import { useMatchingViewModel } from "@/features/matching/viewmodels/matching.viewmodel";
 
@@ -13,13 +14,16 @@ export default function ChatSetupForm() {
     searching,
     agreedToTerms,
     setAgreedToTerms,
+    isPremium,
+    partnerGenderPreference,
+    setPartnerGenderPreference,
     handleStartChat,
     handleCancelSearch,
   } = useMatchingViewModel();
 
   return (
     <div className="w-full">
-      {/* GENDER SELECTION */}
+      {/* YOUR GENDER */}
       <div className="space-y-3">
         <label className="block text-xs font-bold uppercase tracking-wide text-slate-500">
           Select Your Gender
@@ -50,7 +54,7 @@ export default function ChatSetupForm() {
             onClick={() => setGender("female")}
             className={`flex h-[58px] items-center justify-center gap-2 rounded-xl text-sm font-bold transition-all duration-200 ${
               gender === "female"
-                ? "bg-[#FFA500] text-white shadow-lg shadow-blue-500/25"
+                ? "bg-[#FFA500] text-white shadow-lg shadow-orange-500/25"
                 : "text-slate-600 hover:bg-white"
             }`}
           >
@@ -63,6 +67,70 @@ export default function ChatSetupForm() {
           </button>
         </div>
       </div>
+
+      {/* PREMIUM PARTNER PREFERENCE */}
+      {isPremium && (
+        <div className="mt-5 space-y-3 rounded-2xl border border-amber-200 bg-amber-50/60 p-4">
+          <div className="flex items-center gap-2">
+            <Crown className="h-5 w-5 text-amber-500" />
+
+            <label className="text-xs font-bold uppercase tracking-wide text-slate-700">
+              Who do you want to meet?
+            </label>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            {[
+              { value: "female", label: "Female" },
+              { value: "male", label: "Male" },
+              { value: "any", label: "All" },
+            ].map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                disabled={searching}
+                onClick={() =>
+                  setPartnerGenderPreference(
+                    option.value as "female" | "male" | "any"
+                  )
+                }
+                className={`h-11 rounded-xl border text-sm font-bold transition-all ${
+                  partnerGenderPreference === option.value
+                    ? "border-amber-500 bg-amber-500 text-white shadow-md shadow-amber-500/20"
+                    : "border-amber-200 bg-white text-slate-600 hover:border-amber-400"
+                } disabled:cursor-not-allowed disabled:opacity-60`}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+
+          <p className="text-[11px] leading-relaxed text-slate-500">
+            Choose the gender of people you want to connect with.
+          </p>
+        </div>
+      )}
+
+      {/* FREE USER UPGRADE MESSAGE */}
+      {!isPremium && (
+        <div className="mt-5 flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+          <div>
+            <p className="text-xs font-bold text-slate-700">
+              Want to choose who you meet?
+            </p>
+            <p className="mt-1 text-[11px] text-slate-500">
+              Unlock gender preferences with Premium.
+            </p>
+          </div>
+
+          <Link
+            href="/premium"
+            className="shrink-0 rounded-xl bg-amber-500 px-3 py-2 text-xs font-bold text-white transition hover:bg-amber-600"
+          >
+            Upgrade
+          </Link>
+        </div>
+      )}
 
       {/* TERMS CHECKBOX */}
       <div className="mt-6 border-t border-slate-100 pt-5">
@@ -122,8 +190,7 @@ export default function ChatSetupForm() {
         <div className="mt-6 flex flex-col items-center justify-center rounded-2xl bg-blue-50/60 py-6">
           <style jsx>{`
             @keyframes bounce-x-slow {
-              0%,
-              100% {
+              0%, 100% {
                 transform: translateX(-25%);
               }
               50% {

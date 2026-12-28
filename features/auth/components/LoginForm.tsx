@@ -1,6 +1,7 @@
+
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
@@ -25,7 +26,48 @@ export default function LoginForm() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+  // ALREADY LOGGED-IN USER CHECK
+  useEffect(() => {
+    let isMounted = true;
+
+    const checkLogin = async () => {
+      const token = localStorage.getItem("token");
+
+      if (!token) {
+        return;
+      }
+
+      try {
+        const res = await fetch("/api/auth/me", {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          cache: "no-store",
+        });
+
+        if (res.ok) {
+          router.replace("/dashboard");
+          return;
+        }
+
+        localStorage.removeItem("token");
+      } catch (error) {
+        console.error("Login verification error:", error);
+      }
+    };
+
+    checkLogin();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [router]);
+
+  // LOGIN SUBMIT
+  const handleSubmit = async (
+    e: React.FormEvent<HTMLFormElement>
+  ) => {
     e.preventDefault();
 
     setLoading(true);
@@ -37,20 +79,33 @@ export default function LoginForm() {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({
+          email,
+          password,
+        }),
       });
 
       const data = await res.json();
 
       if (!res.ok) {
-        setError(data.message || "Invalid credentials provided");
+        setError(
+          data.message || "Invalid credentials provided"
+        );
+        return;
+      }
+
+      if (!data.token) {
+        setError("Login failed. Authentication token not received.");
         return;
       }
 
       localStorage.setItem("token", data.token);
-      router.push("/dashboard");
+
+      router.replace("/dashboard");
     } catch (err) {
-      setError("An unexpected error occurred. Please try again.");
+      setError(
+        "An unexpected error occurred. Please try again."
+      );
       console.error(err);
     } finally {
       setLoading(false);
@@ -59,16 +114,21 @@ export default function LoginForm() {
 
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-slate-50 px-4 py-10 text-slate-900">
-      {/* Background Effects */}
+
+      {/* BACKGROUND EFFECTS */}
       <div className="pointer-events-none absolute -top-24 left-1/2 h-72 w-72 -translate-x-1/2 rounded-full bg-blue-500/10 blur-3xl" />
+
       <div className="pointer-events-none absolute -bottom-24 right-10 h-72 w-72 rounded-full bg-indigo-500/10 blur-3xl" />
 
-      {/* Login Card */}
+      {/* LOGIN CARD */}
       <div className="relative z-10 w-full max-w-md rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xl shadow-slate-200/60 sm:p-8">
 
-        {/* Header */}
+        {/* HEADER */}
         <div className="mb-6 flex items-center justify-between">
-          <Link href="/" className="inline-flex items-center">
+          <Link
+            href="/"
+            className="inline-flex items-center"
+          >
             <Image
               src="/logo-header.png"
               alt="VChatz"
@@ -85,7 +145,7 @@ export default function LoginForm() {
           </span>
         </div>
 
-        {/* Welcome Text */}
+        {/* WELCOME TEXT */}
         <div className="mb-6">
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
             Welcome back
@@ -96,7 +156,7 @@ export default function LoginForm() {
           </p>
         </div>
 
-        {/* Error Message */}
+        {/* ERROR MESSAGE */}
         {error && (
           <div
             role="alert"
@@ -107,10 +167,13 @@ export default function LoginForm() {
           </div>
         )}
 
-        {/* Login Form */}
-        <form onSubmit={handleSubmit} className="space-y-4">
+        {/* LOGIN FORM */}
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-4"
+        >
 
-          {/* Email */}
+          {/* EMAIL */}
           <div>
             <label
               htmlFor="user-email"
@@ -135,7 +198,7 @@ export default function LoginForm() {
             </div>
           </div>
 
-          {/* Password */}
+          {/* PASSWORD */}
           <div>
             <div className="mb-1.5 flex items-center justify-between">
               <label
@@ -169,8 +232,12 @@ export default function LoginForm() {
 
               <button
                 type="button"
-                onClick={() => setShowPassword((prev) => !prev)}
-                aria-label={showPassword ? "Hide password" : "Show password"}
+                onClick={() =>
+                  setShowPassword((prev) => !prev)
+                }
+                aria-label={
+                  showPassword ? "Hide password" : "Show password"
+                }
                 className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
               >
                 {showPassword ? (
@@ -182,7 +249,7 @@ export default function LoginForm() {
             </div>
           </div>
 
-          {/* Submit Button */}
+          {/* SUBMIT BUTTON */}
           <button
             type="submit"
             disabled={loading}
@@ -202,7 +269,7 @@ export default function LoginForm() {
           </button>
         </form>
 
-        {/* Footer */}
+        {/* FOOTER */}
         <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4 text-xs text-slate-500">
           <Link
             href="/"

@@ -18,8 +18,6 @@ import {
   Play,
   Star,
   Crown,
-  Coins,
-  Plus,
   User,
   Video,
   VideoOff,
@@ -29,6 +27,8 @@ import {
   Mic,
   MicOff,
   UserPlus,
+  LogIn,
+  CheckCircle2,
 } from "lucide-react";
 
 import { useVideoCallViewModel } from "@/features/video-call/viewmodels/video-call.viewmodel";
@@ -42,6 +42,24 @@ interface Props {
 export default function VideoCallPage({ params }: Props) {
   const { roomId } = use(params);
   const vm = useVideoCallViewModel(roomId);
+
+  const genderOptions = [
+    {
+      value: "female",
+      label: "Female",
+      description: "Connect with female users",
+    },
+    {
+      value: "male",
+      label: "Male",
+      description: "Connect with male users",
+    },
+    {
+      value: "any",
+      label: "All Gender",
+      description: "Connect with everyone",
+    },
+  ] as const;
 
   return (
     <div className="relative flex h-screen w-full flex-col overflow-hidden bg-slate-100">
@@ -72,37 +90,40 @@ export default function VideoCallPage({ params }: Props) {
 
         {/* DESKTOP OPTIONS */}
         <div className="hidden items-center gap-3 lg:flex">
-          <button className="flex items-center gap-1.5 rounded-full bg-gradient-to-r from-blue-500 to-[#1455e8] px-3.5 py-1 text-xs font-bold text-white shadow-sm transition-all hover:scale-105">
-            <Star className="h-3 w-3 fill-white text-white" />
-            <span>Free</span>
-          </button>
+          <div className="flex items-center gap-2 rounded-full border border-blue-100 bg-blue-50 px-3 py-1.5">
+            {vm.isPremium ? (
+              <Crown className="h-4 w-4 text-amber-500" />
+            ) : (
+              <Star className="h-4 w-4 text-blue-600" />
+            )}
 
-          <button className="flex items-center gap-1.5 rounded-full bg-gradient-to-r from-amber-500 via-orange-500 to-pink-600 px-3.5 py-1 text-xs font-bold text-white shadow-sm transition-all hover:scale-105">
-            <Crown className="h-3 w-3 fill-white text-white" />
-            <span>Plus</span>
-          </button>
-
-          <div className="flex items-center gap-2 rounded-full border border-amber-300/60 bg-gradient-to-r from-amber-50 to-orange-50 px-3 py-1 text-xs font-bold text-amber-900 shadow-sm">
-            <Coins className="h-3.5 w-3.5 shrink-0 fill-amber-500 text-amber-500" />
-            <span>Coins</span>
-            <span className="rounded-full bg-amber-200/70 px-1.5 py-0.5 text-xs font-extrabold text-slate-900">
-              120
+            <span className="text-xs font-bold text-slate-800">
+              {vm.planName || "Free Plan"}
             </span>
-            <button className="flex h-4 w-4 items-center justify-center rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-white transition hover:scale-110">
-              <Plus className="h-3 w-3" />
-            </button>
           </div>
 
+          {!vm.isPremium && (
+            <Link
+              href={vm.isGuest ? "/login" : "/premium"}
+              className="flex items-center gap-1.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:opacity-90"
+            >
+              <Crown className="h-3.5 w-3.5" />
+              {vm.isGuest ? "Login" : "Upgrade"}
+            </Link>
+          )}
+
           <div className="flex items-center gap-2 border-l border-slate-200 pl-3">
-            <div className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-[#1455e8] to-purple-600 text-white shadow-sm">
+            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#1455e8] to-purple-600 text-white">
               <User className="h-4 w-4" />
             </div>
-            <div className="text-left">
-              <p className="text-xs font-bold leading-tight text-slate-900">
-                Profile
+
+            <div className="max-w-[150px] text-left">
+              <p className="truncate text-xs font-bold text-slate-900">
+                {vm.currentUsername || "Guest"}
               </p>
-              <p className="text-[9px] font-semibold text-[#1455e8]">
-                ID: VCH12345
+
+              <p className="text-[10px] font-semibold text-slate-500">
+                {vm.isGuest ? "Guest User" : "VChatz Member"}
               </p>
             </div>
           </div>
@@ -110,6 +131,7 @@ export default function VideoCallPage({ params }: Props) {
 
         {/* MOBILE PROFILE TOGGLE */}
         <button
+          type="button"
           onClick={() =>
             vm.setIsMobileMenuOpen((previous) => !previous)
           }
@@ -131,44 +153,51 @@ export default function VideoCallPage({ params }: Props) {
             : "pointer-events-none hidden -translate-y-4 opacity-0"
         }`}
       >
-        <div className="flex flex-col gap-2.5">
-          <div className="flex items-center gap-3 border-b border-slate-100 pb-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-[#1455e8] to-purple-600 text-white shadow-sm">
-              <User className="h-4 w-4" />
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center gap-3 border-b border-slate-100 pb-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-[#1455e8] to-purple-600 text-white">
+              <User className="h-5 w-5" />
             </div>
-            <div>
-              <p className="text-xs font-bold text-slate-800">My Profile</p>
-              <p className="text-[10px] font-semibold text-[#1455e8]">
-                ID: VCH12345
+
+            <div className="min-w-0">
+              <p className="truncate text-sm font-bold text-slate-900">
+                {vm.currentUsername || "Guest"}
+              </p>
+
+              <p className="text-[10px] font-semibold text-slate-500">
+                {vm.isGuest ? "Guest User" : "VChatz Member"}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center justify-between rounded-xl border border-amber-200 bg-gradient-to-r from-amber-50 to-orange-50 px-3 py-2 text-xs font-bold text-amber-900 shadow-sm">
+          <div className="flex items-center justify-between rounded-xl border border-blue-100 bg-blue-50 px-3 py-2.5">
             <div className="flex items-center gap-2">
-              <Coins className="h-3.5 w-3.5 shrink-0 fill-amber-500 text-amber-500" />
-              <span>
-                Coins:{" "}
-                <strong className="ml-1 rounded-full bg-amber-200/70 px-1.5 text-slate-900">
-                  120
-                </strong>
+              {vm.isPremium ? (
+                <Crown className="h-4 w-4 text-amber-500" />
+              ) : (
+                <Star className="h-4 w-4 text-blue-600" />
+              )}
+
+              <span className="text-xs font-bold text-slate-800">
+                {vm.planName || "Free Plan"}
               </span>
             </div>
-            <button className="flex h-5 w-5 items-center justify-center rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-white shadow-sm transition hover:scale-105">
-              <Plus className="h-3 w-3" />
-            </button>
+
+            {vm.isPremium && (
+              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+            )}
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <button className="flex items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-blue-500 to-[#1455e8] py-2 text-xs font-bold text-white shadow-sm">
-              <Star className="h-3 w-3 fill-white" />
-              <span>Free Plan</span>
-            </button>
-            <button className="flex items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-pink-600 py-2 text-xs font-bold text-white shadow-sm">
-              <Crown className="h-3 w-3 fill-white" />
-              <span>Plus Plan</span>
-            </button>
-          </div>
+          {!vm.isPremium && (
+            <Link
+              href={vm.isGuest ? "/login" : "/premium"}
+              onClick={() => vm.setIsMobileMenuOpen(false)}
+              className="flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 py-2.5 text-xs font-bold text-white"
+            >
+              <Crown className="h-4 w-4" />
+              {vm.isGuest ? "Login to Upgrade" : "Upgrade Plan"}
+            </Link>
+          )}
         </div>
       </div>
 
@@ -205,6 +234,7 @@ export default function VideoCallPage({ params }: Props) {
               {/* LOCAL VIDEO CONTROLS */}
               <div className="absolute bottom-2.5 left-2.5 flex items-center gap-1.5 rounded-full border border-white/15 bg-slate-950/80 p-1 shadow-lg backdrop-blur-xl">
                 <button
+                  type="button"
                   onClick={vm.handleToggleMute}
                   title={vm.isMuted ? "Unmute" : "Mute"}
                   className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold transition-all ${
@@ -218,15 +248,19 @@ export default function VideoCallPage({ params }: Props) {
                   ) : (
                     <Mic className="h-3.5 w-3.5" />
                   )}
+
                   <span className="hidden sm:inline">
                     {vm.isMuted ? "Muted" : "Mute"}
                   </span>
                 </button>
 
                 <button
+                  type="button"
                   onClick={vm.handleToggleLocalVideo}
                   title={
-                    vm.hideLocalVideo ? "Turn on Camera" : "Turn off Camera"
+                    vm.hideLocalVideo
+                      ? "Turn on Camera"
+                      : "Turn off Camera"
                   }
                   className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold transition-all ${
                     vm.hideLocalVideo
@@ -250,11 +284,13 @@ export default function VideoCallPage({ params }: Props) {
                   {vm.isSearchingNext && (
                     <Loader2 className="mb-2 h-8 w-8 animate-spin text-[#1455e8]" />
                   )}
+
                   <p className="text-xs font-semibold text-white">
                     {vm.isSearchingNext
                       ? "Finding your next partner..."
                       : "Connection stopped. Click Start to search."}
                   </p>
+
                   <p className="mt-0.5 text-[10px] capitalize text-slate-400">
                     {vm.connectionStatus}
                   </p>
@@ -266,17 +302,24 @@ export default function VideoCallPage({ params }: Props) {
                 autoPlay
                 playsInline
                 className={`h-full w-full object-cover ${
-                  !vm.isConnected || vm.isSearchingNext ? "hidden" : "block"
+                  !vm.isConnected || vm.isSearchingNext
+                    ? "hidden"
+                    : "block"
                 }`}
               />
 
-              <div className="absolute left-2.5 top-2.5 flex items-center gap-1.5 rounded-full border border-white/10 bg-slate-900/80 px-2.5 py-0.5 text-[11px] font-semibold text-white backdrop-blur-md">
-                <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
-                Partner
+              {/* PARTNER USERNAME */}
+              <div className="absolute left-2.5 top-2.5 flex max-w-[85%] items-center gap-1.5 rounded-full border border-white/10 bg-slate-900/80 px-2.5 py-0.5 text-[11px] font-semibold text-white backdrop-blur-md">
+                <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-400" />
+
+                <span className="truncate">
+                  {vm.partnerUsername || "Stranger"}
+                </span>
               </div>
 
               {vm.isConnected && !vm.isSearchingNext && (
                 <button
+                  type="button"
                   onClick={() => vm.setIsFriendAdded(!vm.isFriendAdded)}
                   className={`absolute bottom-2.5 left-2.5 hidden items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold shadow-sm backdrop-blur-md transition lg:flex ${
                     vm.isFriendAdded
@@ -286,11 +329,13 @@ export default function VideoCallPage({ params }: Props) {
                 >
                   {vm.isFriendAdded ? (
                     <>
-                      <Check className="h-3 w-3" /> Added
+                      <Check className="h-3 w-3" />
+                      Added
                     </>
                   ) : (
                     <>
-                      <UserPlus className="h-3 w-3" /> Add Friend
+                      <UserPlus className="h-3 w-3" />
+                      Add Friend
                     </>
                   )}
                 </button>
@@ -300,59 +345,74 @@ export default function VideoCallPage({ params }: Props) {
 
           {/* ACTION CONTROL BUTTONS */}
           <div className="grid shrink-0 grid-cols-4 gap-1.5 lg:gap-2">
+            {/* GENDER FILTER */}
             <button
-              onClick={() =>
-                vm.showToast("Both gender filter feature is Coming Soon!")
-              }
+              type="button"
+              onClick={vm.handleOpenGenderFilter}
               className="flex cursor-pointer items-center justify-between rounded-xl border border-blue-200 bg-blue-50/90 p-2 text-blue-700 shadow-xs transition-all hover:bg-blue-100 lg:p-2.5"
             >
               <div className="flex min-w-0 items-center gap-1.5">
                 <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-600">
                   <UserCheck className="h-3.5 w-3.5" />
                 </div>
+
                 <div className="min-w-0 text-left">
                   <p className="truncate text-[10px] font-bold lg:text-xs">
-                    Both
+                    Gender
                   </p>
+
                   <p className="truncate text-[8px] text-blue-500">
-                    All Gender
+                    {vm.partnerGenderPreference === "female"
+                      ? "Female"
+                      : vm.partnerGenderPreference === "male"
+                        ? "Male"
+                        : "All Gender"}
                   </p>
                 </div>
               </div>
             </button>
 
+            {/* FILTER SETTINGS */}
             <button
-              onClick={() =>
-                vm.showToast("Settings filter feature is Coming Soon!")
-              }
+              type="button"
+              onClick={vm.handleOpenGenderFilter}
               className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 bg-white p-2 text-slate-900 shadow-xs transition-all hover:bg-slate-50 lg:p-2.5"
             >
               <div className="flex min-w-0 items-center gap-1.5">
                 <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-900">
                   <Sliders className="h-3.5 w-3.5" />
                 </div>
+
                 <div className="min-w-0 text-left">
                   <p className="truncate text-[10px] font-bold lg:text-xs">
-                    Settings
+                    Filter
                   </p>
-                  <p className="truncate text-[8px] text-slate-500">Filter</p>
+
+                  <p className="truncate text-[8px] text-slate-500">
+                    {vm.isPremium ? "Premium" : "Upgrade"}
+                  </p>
                 </div>
               </div>
             </button>
 
+            {/* STOP */}
             <button
+              type="button"
               onClick={vm.handleStopCall}
               title="Stop Call"
               style={{ backgroundColor: "#FFBD31" }}
               className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-amber-300 p-2 font-bold text-slate-900 shadow-xs transition-all hover:opacity-90 lg:p-2.5"
             >
               <Square className="h-3.5 w-3.5 fill-white text-white" />
+
               <span className="text-[11px] font-bold text-white lg:text-xs">
                 Stop
               </span>
             </button>
 
+            {/* NEXT / START */}
             <button
+              type="button"
               onClick={vm.handleNextStranger}
               disabled={vm.isSearchingNext}
               className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#1455e8] p-2 font-bold text-white shadow-md transition-all hover:bg-blue-700 disabled:opacity-50 lg:p-2.5"
@@ -362,6 +422,7 @@ export default function VideoCallPage({ params }: Props) {
               ) : (
                 <Play className="h-3.5 w-3.5 fill-white text-white" />
               )}
+
               <div className="min-w-0 text-left">
                 <p className="truncate text-[10px] font-bold leading-tight lg:text-xs">
                   {vm.isSearchingNext
@@ -370,6 +431,7 @@ export default function VideoCallPage({ params }: Props) {
                       ? "Next"
                       : "Start"}
                 </p>
+
                 <p className="truncate text-[8px] text-blue-100">
                   {vm.isSearchingNext
                     ? "Please wait"
@@ -397,10 +459,12 @@ export default function VideoCallPage({ params }: Props) {
               <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-pink-600 text-xs font-black text-white shadow-md">
                 18+
               </div>
+
               <div className="flex flex-col justify-center">
                 <span className="text-[8px] font-extrabold uppercase tracking-widest text-pink-300">
                   EXCLUSIVE CONTENT
                 </span>
+
                 <span className="text-xs font-black leading-tight tracking-wide text-pink-500">
                   TRY NOW!
                 </span>
@@ -409,6 +473,7 @@ export default function VideoCallPage({ params }: Props) {
 
             <div className="relative z-10">
               <button
+                type="button"
                 onClick={() =>
                   vm.showToast("Exclusive features are Coming Soon!")
                 }
@@ -432,6 +497,7 @@ export default function VideoCallPage({ params }: Props) {
             }
           `}
         >
+          {/* CHAT HEADER */}
           <div className="flex shrink-0 items-center justify-between border-b border-slate-100 p-2.5">
             <h2 className="flex items-center gap-1 text-xs font-bold text-slate-900">
               <MessageCircle className="h-3.5 w-3.5 text-[#1455e8]" />
@@ -443,7 +509,9 @@ export default function VideoCallPage({ params }: Props) {
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
                 Online
               </div>
+
               <button
+                type="button"
                 onClick={vm.handleCloseChat}
                 className="p-1 text-slate-400 transition hover:text-slate-600"
               >
@@ -452,13 +520,16 @@ export default function VideoCallPage({ params }: Props) {
             </div>
           </div>
 
+          {/* CHAT SAFETY MESSAGE */}
           <div className="mx-2 mt-1.5 flex shrink-0 gap-1.5 rounded-lg border border-blue-100 bg-blue-50/70 p-1.5 text-[10px] text-blue-900">
             <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#1455e8]" />
+
             <p className="font-medium leading-tight">
               Be kind. Inappropriate behavior leads to a ban.
             </p>
           </div>
 
+          {/* MESSAGES */}
           <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2.5">
             {vm.messages.map((msg) => {
               const isMe = msg.sender === vm.socketId;
@@ -473,7 +544,10 @@ export default function VideoCallPage({ params }: Props) {
                   {msg.replyTo && (
                     <div className="mb-1 max-w-[85%] truncate rounded-lg border-l-2 border-[#1455e8] bg-slate-100 px-2 py-1 text-[9px] text-slate-600">
                       <span className="font-semibold">
-                        {msg.replyTo.sender === vm.socketId ? "You" : "Partner"}:
+                        {msg.replyTo.sender === vm.socketId
+                          ? "You"
+                          : "Partner"}
+                        :
                       </span>{" "}
                       {msg.replyTo.message}
                     </div>
@@ -482,6 +556,7 @@ export default function VideoCallPage({ params }: Props) {
                   <div className="flex items-center gap-1">
                     {isMe && (
                       <button
+                        type="button"
                         onClick={() => vm.handleDeleteMessage(msg.id)}
                         className="p-0.5 text-slate-300 opacity-0 transition-opacity hover:text-rose-500 group-hover:opacity-100"
                       >
@@ -502,6 +577,7 @@ export default function VideoCallPage({ params }: Props) {
                     {!isMe && (
                       <div className="flex items-center opacity-0 transition-opacity group-hover:opacity-100">
                         <button
+                          type="button"
                           onClick={() =>
                             vm.handleSetReply({
                               id: msg.id,
@@ -513,7 +589,9 @@ export default function VideoCallPage({ params }: Props) {
                         >
                           <Reply className="h-2.5 w-2.5" />
                         </button>
+
                         <button
+                          type="button"
                           onClick={() =>
                             vm.handleCopyMessage(msg.message, msg.id)
                           }
@@ -538,6 +616,7 @@ export default function VideoCallPage({ params }: Props) {
                 </div>
               );
             })}
+
             <div ref={vm.messagesEndRef} />
           </div>
 
@@ -546,10 +625,15 @@ export default function VideoCallPage({ params }: Props) {
             <div className="flex items-center justify-between border-t border-slate-100 bg-blue-50 px-3 py-1.5">
               <div className="min-w-0 text-[10px] text-slate-600">
                 <span className="font-bold text-[#1455e8]">
-                  Replying to {vm.replyingTo.sender === vm.socketId ? "You" : "Partner"}
+                  Replying to{" "}
+                  {vm.replyingTo.sender === vm.socketId
+                    ? "You"
+                    : "Partner"}
                 </span>
+
                 <p className="truncate">{vm.replyingTo.message}</p>
               </div>
+
               <button
                 type="button"
                 onClick={() => vm.setReplyingTo(null)}
@@ -560,6 +644,7 @@ export default function VideoCallPage({ params }: Props) {
             </div>
           )}
 
+          {/* MESSAGE INPUT */}
           <form
             onSubmit={vm.handleSendMessage}
             className="flex shrink-0 flex-nowrap items-center gap-1.5 border-t border-slate-100 bg-white p-2"
@@ -578,7 +663,9 @@ export default function VideoCallPage({ params }: Props) {
               type="text"
               placeholder="Type a message..."
               value={vm.inputMessage}
-              onChange={(event) => vm.setInputMessage(event.target.value)}
+              onChange={(event) =>
+                vm.setInputMessage(event.target.value)
+              }
               className="min-w-0 flex-1 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-800 transition focus:border-[#1455e8] focus:outline-none"
             />
 
@@ -593,6 +680,137 @@ export default function VideoCallPage({ params }: Props) {
           </form>
         </div>
       </div>
+
+      {/* GENDER FILTER / PREMIUM MODAL */}
+      {vm.premiumPrompt && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
+          <div className="relative w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
+            <button
+              type="button"
+              onClick={() => vm.setPremiumPrompt(null)}
+              className="absolute right-3 top-3 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            {/* GUEST LOGIN PROMPT */}
+            {vm.premiumPrompt === "login" && (
+              <>
+                <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
+                  <LogIn className="h-7 w-7" />
+                </div>
+
+                <h2 className="text-center text-lg font-extrabold text-slate-900">
+                  Login Required
+                </h2>
+
+                <p className="mt-2 text-center text-sm leading-6 text-slate-500">
+                  Please login to access gender filter and premium
+                  features. You can continue normal video chatting
+                  as a guest.
+                </p>
+
+                <Link
+                  href="/login"
+                  className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-[#1455e8] py-3 text-sm font-bold text-white hover:bg-blue-700"
+                >
+                  <LogIn className="h-4 w-4" />
+                  Login Now
+                </Link>
+              </>
+            )}
+
+            {/* FREE USER UPGRADE PROMPT */}
+            {vm.premiumPrompt === "upgrade" && (
+              <>
+                <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-50 text-amber-500">
+                  <Crown className="h-7 w-7" />
+                </div>
+
+                <h2 className="text-center text-lg font-extrabold text-slate-900">
+                  Premium Feature
+                </h2>
+
+                <p className="mt-2 text-center text-sm leading-6 text-slate-500">
+                  Gender selection is available with an active
+                  premium subscription. Upgrade your plan to choose
+                  Female, Male or All Gender.
+                </p>
+
+                <Link
+                  href="/premium"
+                  className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 py-3 text-sm font-bold text-white hover:opacity-90"
+                >
+                  <Crown className="h-4 w-4" />
+                  View Premium Plans
+                </Link>
+              </>
+            )}
+
+            {/* PREMIUM GENDER SELECTION */}
+            {vm.premiumPrompt === "filter" && (
+              <>
+                <div className="mb-4 flex items-center gap-3">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+                    <Sliders className="h-5 w-5" />
+                  </div>
+
+                  <div>
+                    <h2 className="text-base font-extrabold text-slate-900">
+                      Gender Preference
+                    </h2>
+
+                    <p className="text-xs text-slate-500">
+                      Choose who you want to meet
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  {genderOptions.map((option) => {
+                    const selected =
+                      vm.partnerGenderPreference === option.value;
+
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        onClick={() =>
+                          vm.handleSelectGenderPreference(option.value)
+                        }
+                        className={`flex w-full items-center justify-between rounded-xl border p-3 text-left transition ${
+                          selected
+                            ? "border-blue-500 bg-blue-50"
+                            : "border-slate-200 bg-white hover:border-blue-200 hover:bg-slate-50"
+                        }`}
+                      >
+                        <div>
+                          <p className="text-sm font-bold text-slate-900">
+                            {option.label}
+                          </p>
+
+                          <p className="mt-0.5 text-[11px] text-slate-500">
+                            {option.description}
+                          </p>
+                        </div>
+
+                        {selected && (
+                          <CheckCircle2 className="h-5 w-5 text-blue-600" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <p className="mt-3 text-[10px] leading-4 text-slate-400">
+                  Your preference will apply when searching for your
+                  next partner.
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* FLOATING CHAT ICON */}
       {!vm.isChatVisible && (
@@ -613,12 +831,15 @@ export default function VideoCallPage({ params }: Props) {
 
       {/* FOOTER */}
       <footer className="z-20 flex h-6 w-full shrink-0 items-center justify-between border-t border-slate-200 bg-white px-3 text-[9px] text-slate-400">
-        <p>© 2026 Vchatz. All rights reserved.</p>
+        <p>© 2026 VChatz. All rights reserved.</p>
+
         <div className="flex gap-3">
           <a href="#" className="hover:underline">
             Terms
           </a>
+
           <span>|</span>
+
           <a href="#" className="hover:underline">
             Privacy
           </a>

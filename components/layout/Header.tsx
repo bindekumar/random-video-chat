@@ -12,7 +12,6 @@ export default function Header() {
     { name: "About", href: "/about" },
     { name: "Safety", href: "/safety" },
     { name: "Community", href: "/community" },
-    { name: "Blog", href: "/blog" },
     { name: "FAQ", href: "/faq" },
   ];
 

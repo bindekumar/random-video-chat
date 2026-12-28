@@ -1,7 +1,7 @@
-
 import { NextRequest, NextResponse } from "next/server";
 import User from "@/features/auth/models/User.model";
 import UserSubscription from "@/features/admin/models/UserSubscription.model";
+import "@/features/admin/models/SubscriptionPlan.model";
 import { connectToDatabase } from "@/infrastructure/database/connection";
 import { verifyToken } from "@/infrastructure/security/jwt";
 
@@ -13,10 +13,7 @@ export async function GET(req: NextRequest) {
 
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
       return NextResponse.json(
-        {
-          success: false,
-          message: "Unauthorized",
-        },
+        { success: false, message: "Unauthorized" },
         { status: 401 }
       );
     }
@@ -29,10 +26,7 @@ export async function GET(req: NextRequest) {
       decoded = verifyToken(token) as { id: string };
     } catch {
       return NextResponse.json(
-        {
-          success: false,
-          message: "Invalid token",
-        },
+        { success: false, message: "Invalid token" },
         { status: 401 }
       );
     }
@@ -41,17 +35,15 @@ export async function GET(req: NextRequest) {
 
     if (!user) {
       return NextResponse.json(
-        {
-          success: false,
-          message: "User not found",
-        },
+        { success: false, message: "User not found" },
         { status: 404 }
       );
     }
 
     const now = new Date();
 
-    const subscription = await UserSubscription.findOne({
+    // Find valid subscriptions whose plans are also active.
+    const subscriptions = await UserSubscription.find({
       userId: user._id,
       status: "active",
       startsAt: { $lte: now },
@@ -61,17 +53,30 @@ export async function GET(req: NextRequest) {
       ],
     })
       .sort({ createdAt: -1 })
-      .populate("planId", "name slug billingCycle");
+      .populate({
+        path: "planId",
+        select: "name slug billingCycle isActive",
+      });
+
+    const subscription = subscriptions.find((item) => {
+      const itemPlan = item.planId as unknown as
+        | { isActive?: boolean }
+        | null;
+
+      return Boolean(itemPlan?.isActive);
+    });
 
     const plan = subscription?.planId as unknown as
       | {
           name: string;
           slug: string;
           billingCycle: string;
+          isActive: boolean;
         }
+      | null
       | undefined;
 
-    const isPremium = Boolean(subscription && plan);
+    const isPremium = Boolean(subscription && plan?.isActive);
 
     let planType: "free" | "pro" | "vip" = "free";
 
@@ -95,7 +100,7 @@ export async function GET(req: NextRequest) {
               startsAt: subscription.startsAt,
               expiresAt: subscription.expiresAt,
               autoRenew: subscription.autoRenew,
-              plan: plan ?? null,
+              plan,
             }
           : null,
       },

@@ -6,6 +6,7 @@ import { getCurrentUser } from "@/lib/auth";
 import type {
   ChatMode,
   Gender,
+  GenderPreference,
   MatchFoundData,
 } from "@/features/matching/types/matching.types";
 
@@ -18,12 +19,23 @@ export function connectMatchingSocket(): void {
 export function startMatching(
   username: string,
   gender: Gender,
-  mode: ChatMode
+  mode: ChatMode,
+  partnerGenderPreference: GenderPreference = "any"
 ): void {
   connectMatchingSocket();
 
   const currentUser = getCurrentUser();
   const guestName = username.trim() || "Guest";
+
+  // Preserve selections for Next Stranger.
+  if (typeof window !== "undefined") {
+    sessionStorage.setItem("vchatz_own_gender", gender);
+
+    sessionStorage.setItem(
+      "vchatz_partner_gender_preference",
+      partnerGenderPreference
+    );
+  }
 
   socket.emit(SOCKET_EVENTS.START_CHAT, {
     token: currentUser?.token,
@@ -33,6 +45,7 @@ export function startMatching(
       : currentUser?.username,
     gender,
     type: mode,
+    partnerGenderPreference,
     isGuest: currentUser?.isGuest ?? true,
   });
 }
@@ -48,8 +61,10 @@ export function subscribeMatchingEvents(handlers: {
 }): () => void {
   const handleConnect = () => handlers.onConnect();
   const handleWaiting = () => handlers.onWaiting();
-  const handleMatchFound = (data: MatchFoundData) =>
+
+  const handleMatchFound = (data: MatchFoundData) => {
     handlers.onMatchFound(data);
+  };
 
   socket.on("connect", handleConnect);
   socket.on(SOCKET_EVENTS.WAITING, handleWaiting);

@@ -1,3 +1,4 @@
+
 import { Server, Socket } from "socket.io";
 
 import { SOCKET_EVENTS } from "./events";
@@ -15,7 +16,12 @@ import {
   removeFromQueue,
   getQueueCount,
   type ChatMode,
+  type GenderPreference,
+  type WaitingUser,
 } from "./queue";
+
+import UserSubscription from "../../features/admin/models/UserSubscription.model";
+import "../../features/admin/models/SubscriptionPlan.model";
 
 import {
   markConnected,
@@ -33,6 +39,7 @@ interface StartChatData {
   gender: string;
   isGuest?: boolean;
   type?: ChatMode;
+  partnerGenderPreference?: GenderPreference | "all";
 }
 
 interface ChatMessageData {
@@ -91,7 +98,7 @@ export default function initializeSocket(io: Server) {
      */
     socket.on(
       SOCKET_EVENTS.START_CHAT,
-      (data: StartChatData) => {
+      async (data: StartChatData) => {
         if (!data) return;
 
         const authUser = verifySocketToken(data.token);
@@ -99,13 +106,91 @@ export default function initializeSocket(io: Server) {
         const chatType: ChatMode =
           data.type === "text" ? "text" : "video";
 
-        const currentUser = {
-          userId: authUser?.id ?? data.userId ?? socket.id,
-          username: authUser?.username ?? data.username ?? "Guest",
+        /*
+         * VERIFY ACTIVE SUBSCRIPTION AND ACTIVE PLAN
+         *
+         * Guest / Free = no gender filtering.
+         * Premium = valid subscription + active plan.
+         */
+        let hasActiveSubscription = false;
+
+        if (authUser?.id) {
+          try {
+            const now = new Date();
+
+            const activeSubscription =
+              await UserSubscription.findOne({
+                userId: authUser.id,
+                status: "active",
+                startsAt: { $lte: now },
+                $or: [
+                  { expiresAt: null },
+                  { expiresAt: { $gt: now } },
+                ],
+              }).populate({
+                path: "planId",
+                select: "isActive",
+              });
+
+            const subscriptionPlan =
+              activeSubscription?.planId as
+                | { isActive?: boolean }
+                | null
+                | undefined;
+
+            hasActiveSubscription = Boolean(
+              activeSubscription &&
+              subscriptionPlan?.isActive === true
+            );
+          } catch (error) {
+            console.error(
+              "Subscription verification failed:",
+              error
+            );
+
+            // Fail closed: no premium filtering.
+            hasActiveSubscription = false;
+          }
+        }
+
+        /*
+         * RESOLVE PARTNER GENDER PREFERENCE
+         *
+         * Guest / Free = any
+         * Premium = requested female / male / any
+         */
+        let partnerGenderPreference: GenderPreference = "any";
+
+        if (hasActiveSubscription) {
+          const requestedPreference =
+            data.partnerGenderPreference?.toLowerCase();
+
+          if (
+            requestedPreference === "female" ||
+            requestedPreference === "male"
+          ) {
+            partnerGenderPreference = requestedPreference;
+          }
+        }
+
+        /*
+         * BUILD TRUSTED CURRENT USER
+         */
+        const currentUser: WaitingUser = {
+          userId: authUser?.id ?? socket.id,
+
+          username:
+            authUser?.username ?? data.username ?? "Guest",
+
           socketId: socket.id,
+
           isGuest: !authUser,
+
           gender: data.gender ?? "any",
+
           type: chatType,
+
+          partnerGenderPreference,
         };
 
         // Prevent duplicate queue entries.
@@ -115,13 +200,28 @@ export default function initializeSocket(io: Server) {
           `Searching: ${currentUser.username} (${chatType})`
         );
 
-        const waitingUser = getWaitingUser(chatType);
+        console.log(
+          `Premium access: ${hasActiveSubscription}`
+        );
+
+        console.log(
+          `Partner preference: ${partnerGenderPreference}`
+        );
 
         /*
-         * NO PARTNER FOUND
+         * FIND MUTUALLY COMPATIBLE PARTNER
+         */
+        const waitingUser = getWaitingUser(
+          chatType,
+          currentUser
+        );
+
+        /*
+         * NO COMPATIBLE PARTNER FOUND
          */
         if (!waitingUser) {
           addToQueue(currentUser);
+
           markQueued(socket.id);
 
           socket.emit(SOCKET_EVENTS.WAITING);
@@ -149,11 +249,14 @@ export default function initializeSocket(io: Server) {
           markDisconnected(waitingUser.socketId);
 
           addToQueue(currentUser);
+
           markQueued(socket.id);
 
           socket.emit(SOCKET_EVENTS.WAITING);
 
-          console.log("Partner unavailable. User added to queue.");
+          console.log(
+            "Partner unavailable. User added to queue."
+          );
 
           return;
         }
@@ -165,6 +268,7 @@ export default function initializeSocket(io: Server) {
           `room_${waitingUser.socketId}_${socket.id}`;
 
         socket.join(roomId);
+
         partnerSocket.join(roomId);
 
         markPairActive(
@@ -178,22 +282,23 @@ export default function initializeSocket(io: Server) {
         console.log("User 1:", waitingUser.username);
         console.log("User 2:", currentUser.username);
         console.log("Mode:", chatType);
+
         console.log(
           "Live Stats:",
           getLiveStats(getQueueCount())
         );
+
         console.log("=================================");
 
         /*
          * MATCH FOUND
          *
-         * New user who completes the match:
+         * New user:
          * initiator = true
          *
-         * Existing waiting user:
+         * Waiting user:
          * initiator = false
          */
-
         socket.emit(SOCKET_EVENTS.MATCH_FOUND, {
           roomId,
           initiator: true,
@@ -262,6 +367,7 @@ export default function initializeSocket(io: Server) {
         }
 
         removeFromQueue(socket.id);
+
         markIdle(socket.id);
 
         console.log(
@@ -286,6 +392,7 @@ export default function initializeSocket(io: Server) {
         console.log(`Video call ended by: ${socket.id}`);
 
         removeFromQueue(socket.id);
+
         markIdle(socket.id);
 
         socket.to(data.roomId).emit("video-call-ended", {
@@ -419,6 +526,7 @@ export default function initializeSocket(io: Server) {
       const removedUser = removeUser(socket.id);
 
       removeFromQueue(socket.id);
+
       markDisconnected(socket.id);
 
       if (removedUser) {
