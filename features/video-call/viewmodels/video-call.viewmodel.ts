@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -9,6 +8,7 @@ import {
   connectVideoSocket,
   joinVideoRoom,
   leaveVideoRoom,
+  endVideoCall,
   sendVideoOffer,
   sendVideoAnswer,
   sendIceCandidate,
@@ -19,6 +19,8 @@ import {
   getVideoSocketId,
 } from "@/features/video-call/services/video-call.service";
 
+import { cancelMatching } from "@/features/matching/services/matching.service";
+
 import { ICE_SERVERS } from "@/features/video-call/constants/video-call.constants";
 
 import type {
@@ -27,6 +29,7 @@ import type {
   VideoOfferPayload,
   VideoAnswerPayload,
   IceCandidatePayload,
+  VideoCallEndedPayload,
   VideoReplyPayload,
 } from "@/features/video-call/types/video-call.types";
 
@@ -34,13 +37,30 @@ import type { GenderPreference } from "@/features/matching/types/matching.types"
 
 type PremiumPrompt = "login" | "upgrade" | "filter" | null;
 
+type UpcomingSubscription = {
+  status: "upcoming";
+  startsAt: string;
+  expiresAt: string | null;
+  plan?: {
+    name?: string;
+    slug?: string;
+    billingCycle?: string;
+    isActive?: boolean;
+  } | null;
+};
+
 export function useVideoCallViewModel(initialRoomId: string) {
   const [currentRoomId, setCurrentRoomId] = useState(initialRoomId);
   const [partnerUsername, setPartnerUsername] = useState("Stranger");
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
 
-  const [connectionStatus, setConnectionStatus] = useState("Initializing...");
+  const [connectionStatus, setConnectionStatus] = useState(
+    initialRoomId
+      ? "Initializing..."
+      : "Ready. Click Start to find a partner."
+  );
+
   const [isConnected, setIsConnected] = useState(false);
   const [isFriendAdded, setIsFriendAdded] = useState(false);
   const [hideLocalVideo, setHideLocalVideo] = useState(false);
@@ -64,11 +84,23 @@ export function useVideoCallViewModel(initialRoomId: string) {
   const [isGuest, setIsGuest] = useState(true);
   const [isPremium, setIsPremium] = useState(false);
 
+  // Upcoming subscription information
+  const [upcomingPlanName, setUpcomingPlanName] = useState<string | null>(null);
+  const [upcomingPlanStartsAt, setUpcomingPlanStartsAt] = useState<string | null>(null);
+  const [upcomingPlanExpiresAt, setUpcomingPlanExpiresAt] = useState<string | null>(null);
+
+  const hasUpcomingPlan = Boolean(
+    upcomingPlanName && upcomingPlanStartsAt
+  );
+
   // Premium gender filter
   const [partnerGenderPreference, setPartnerGenderPreference] =
     useState<GenderPreference>("any");
 
   const [premiumPrompt, setPremiumPrompt] = useState<PremiumPrompt>(null);
+
+  // PLUS subscription modal
+  const [isSubscriptionOpen, setIsSubscriptionOpen] = useState(false);
 
   const currentRoomIdRef = useRef(initialRoomId);
   const localVideoRef = useRef<HTMLVideoElement>(null);
@@ -83,100 +115,162 @@ export function useVideoCallViewModel(initialRoomId: string) {
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
 
+  // Prevent overlapping account refresh requests.
+  const accountRequestRef = useRef(false);
+
   const socketId = getVideoSocketId();
 
   // Load current user and verify subscription from the server.
-  useEffect(() => {
-    let active = true;
+  const loadAccount = useCallback(async () => {
+    if (!mountedRef.current || accountRequestRef.current) return;
 
-    const loadAccount = async () => {
-      const currentUser = getCurrentUser();
+    const currentUser = getCurrentUser();
 
-      if (!active) return;
+    setCurrentUsername(currentUser.username || "Guest");
+    setIsGuest(currentUser.isGuest);
 
-      setCurrentUsername(currentUser.username || "Guest");
-      setIsGuest(currentUser.isGuest);
+    if (!currentUser.token || currentUser.isGuest) {
+      setIsPremium(false);
+      setPlanName("Free Plan");
+      setPartnerGenderPreference("any");
 
-      if (!currentUser.token || currentUser.isGuest) {
+      setUpcomingPlanName(null);
+      setUpcomingPlanStartsAt(null);
+      setUpcomingPlanExpiresAt(null);
+
+      return;
+    }
+
+    accountRequestRef.current = true;
+
+    try {
+      const response = await fetch("/api/auth/me", {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${currentUser.token}`,
+        },
+        cache: "no-store",
+      });
+
+      const result = await response.json();
+
+      if (!mountedRef.current) return;
+
+      if (!response.ok || !result.success) {
         setIsPremium(false);
         setPlanName("Free Plan");
         setPartnerGenderPreference("any");
+
+        setUpcomingPlanName(null);
+        setUpcomingPlanStartsAt(null);
+        setUpcomingPlanExpiresAt(null);
+
         return;
       }
 
-      try {
-        const response = await fetch("/api/auth/me", {
-          method: "GET",
-          headers: {
-            Authorization: `Bearer ${currentUser.token}`,
-          },
-          cache: "no-store",
-        });
+      const premium = result.user?.isPremium === true;
+      const activePlan = result.user?.subscription?.plan;
 
-        const result = await response.json();
+      const upcoming: UpcomingSubscription | null =
+        result.user?.upcomingSubscription || null;
 
-        if (!active) return;
+      setCurrentUsername(
+        result.user?.username || currentUser.username || "User"
+      );
 
-        if (!response.ok || !result.success) {
-          setIsPremium(false);
-          setPlanName("Free Plan");
-          setPartnerGenderPreference("any");
-          return;
-        }
+      setIsPremium(premium);
+      setPlanName(
+        premium && activePlan?.name
+          ? activePlan.name
+          : "Free Plan"
+      );
 
-        const premium = result.user?.isPremium === true;
-        const activePlan = result.user?.subscription?.plan;
+      // Upcoming subscription does not grant premium access before its start date.
+      if (
+        upcoming?.status === "upcoming" &&
+        upcoming.plan?.name &&
+        upcoming.startsAt
+      ) {
+        setUpcomingPlanName(upcoming.plan.name);
+        setUpcomingPlanStartsAt(upcoming.startsAt);
+        setUpcomingPlanExpiresAt(upcoming.expiresAt);
+      } else {
+        setUpcomingPlanName(null);
+        setUpcomingPlanStartsAt(null);
+        setUpcomingPlanExpiresAt(null);
+      }
 
-        setCurrentUsername(
-          result.user?.username || currentUser.username || "User"
+      if (!premium) {
+        setPartnerGenderPreference("any");
+
+        sessionStorage.setItem(
+          "vchatz_partner_gender_preference",
+          "any"
+        );
+      } else {
+        const saved = sessionStorage.getItem(
+          "vchatz_partner_gender_preference"
         );
 
-        setIsPremium(premium);
-        setPlanName(
-          premium && activePlan?.name
-            ? activePlan.name
-            : "Free Plan"
-        );
-
-        if (!premium) {
-          setPartnerGenderPreference("any");
-
-          sessionStorage.setItem(
-            "vchatz_partner_gender_preference",
-            "any"
-          );
+        if (
+          saved === "female" ||
+          saved === "male" ||
+          saved === "any"
+        ) {
+          setPartnerGenderPreference(saved);
         } else {
-          const saved = sessionStorage.getItem(
-            "vchatz_partner_gender_preference"
-          );
-
-          if (
-            saved === "female" ||
-            saved === "male" ||
-            saved === "any"
-          ) {
-            setPartnerGenderPreference(saved);
-          } else {
-            setPartnerGenderPreference("any");
-          }
-        }
-      } catch (error) {
-        console.error("Load video account error:", error);
-
-        if (active) {
-          setIsPremium(false);
-          setPlanName("Free Plan");
           setPartnerGenderPreference("any");
         }
       }
-    };
+    } catch (error) {
+      console.error("Load video account error:", error);
+
+      if (mountedRef.current) {
+        setIsPremium(false);
+        setPlanName("Free Plan");
+        setPartnerGenderPreference("any");
+
+        setUpcomingPlanName(null);
+        setUpcomingPlanStartsAt(null);
+        setUpcomingPlanExpiresAt(null);
+      }
+    } finally {
+      accountRequestRef.current = false;
+    }
+  }, []);
+
+  // Refresh account on page load, every 30 seconds, and when tab becomes visible.
+  useEffect(() => {
+    mountedRef.current = true;
 
     void loadAccount();
 
-    return () => {
-      active = false;
+    const refreshInterval = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void loadAccount();
+      }
+    }, 30_000);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void loadAccount();
+      }
     };
-  }, []);
+
+    document.addEventListener(
+      "visibilitychange",
+      handleVisibilityChange
+    );
+
+    return () => {
+      window.clearInterval(refreshInterval);
+
+      document.removeEventListener(
+        "visibilitychange",
+        handleVisibilityChange
+      );
+    };
+  }, [loadAccount]);
 
   const showToast = useCallback((message: string) => {
     setToastMessage(message);
@@ -532,6 +626,36 @@ export function useVideoCallViewModel(initialRoomId: string) {
     );
   }, []);
 
+  // Handle when the other participant ends the call.
+  const handleCallEnded = useCallback(
+    (data: VideoCallEndedPayload) => {
+      if (
+        data.roomId &&
+        data.roomId !== currentRoomIdRef.current
+      ) {
+        return;
+      }
+
+      cleanupPeerConnection();
+
+      setIsConnected(false);
+      setIsSearchingNext(false);
+      setPartnerUsername("Stranger");
+      setConnectionStatus("Stranger left the call. Click Start to search.");
+      setMessages([]);
+      setReplyingTo(null);
+      setIsFriendAdded(false);
+
+      if (data.roomId) {
+        leaveVideoRoom(data.roomId);
+      }
+
+      showToast("The other person left the call.");
+    },
+    [cleanupPeerConnection, showToast]
+  );
+
+  // Subscribe to socket events.
   useEffect(() => {
     mountedRef.current = true;
 
@@ -539,22 +663,33 @@ export function useVideoCallViewModel(initialRoomId: string) {
 
     const unsubscribe = subscribeVideoEvents({
       onConnect: () => {
-        joinVideoRoom(currentRoomIdRef.current);
+        // Empty room ID is expected on the Dashboard before matching.
+        if (currentRoomIdRef.current) {
+          joinVideoRoom(currentRoomIdRef.current);
+        }
       },
+
       onMessage: handleIncomingMessage,
+
       onMatchFound: handleMatchFound,
+
       onVideoOffer: (data) => {
         if (data.roomId && data.roomId !== currentRoomIdRef.current) return;
         void processIncomingOffer(data);
       },
+
       onVideoAnswer: (data) => {
         if (data.roomId && data.roomId !== currentRoomIdRef.current) return;
         void handleVideoAnswer(data);
       },
+
       onIceCandidate: (data) => {
         if (data.roomId && data.roomId !== currentRoomIdRef.current) return;
         void handleIceCandidate(data);
       },
+
+      onCallEnded: handleCallEnded,
+
       onMessageDeleted: handleMessageDeleted,
     });
 
@@ -567,13 +702,21 @@ export function useVideoCallViewModel(initialRoomId: string) {
     processIncomingOffer,
     handleVideoAnswer,
     handleIceCandidate,
+    handleCallEnded,
     handleMessageDeleted,
   ]);
 
+  // Initialize camera automatically only for an existing video room.
+  // Dashboard waits until the user starts matching and a partner is found.
   useEffect(() => {
     let cancelled = false;
 
     const initialize = async () => {
+      if (!initialRoomId) {
+        setConnectionStatus("Ready. Click Start to find a partner.");
+        return;
+      }
+
       connectVideoSocket();
       joinVideoRoom(initialRoomId);
 
@@ -611,6 +754,7 @@ export function useVideoCallViewModel(initialRoomId: string) {
     scrollToBottom();
   }, [messages, scrollToBottom]);
 
+  // Search for the next stranger.
   const handleNextStranger = useCallback(() => {
     if (isSearchingNext) return;
 
@@ -623,15 +767,31 @@ export function useVideoCallViewModel(initialRoomId: string) {
     setPartnerUsername("Searching...");
 
     cleanupPeerConnection();
+
+    // Empty room ID is valid for the first search from Dashboard.
     startNextVideoStranger(currentRoomIdRef.current);
   }, [cleanupPeerConnection, isSearchingNext]);
 
+  // Stop the current video call and leave the matching queue.
   const handleStopCall = useCallback(() => {
-    leaveVideoRoom(currentRoomIdRef.current);
+    const roomId = currentRoomIdRef.current;
+
+    // Remove this socket from the waiting queue, if it is still searching.
+    cancelMatching();
+
+    if (roomId) {
+      endVideoCall(roomId);
+      leaveVideoRoom(roomId);
+    }
+
     cleanupPeerConnection();
 
     setIsSearchingNext(false);
     setIsConnected(false);
+    setPartnerUsername("Stranger");
+    setMessages([]);
+    setReplyingTo(null);
+    setIsFriendAdded(false);
     setConnectionStatus("Stopped. Click Start to find partner.");
   }, [cleanupPeerConnection]);
 
@@ -751,7 +911,19 @@ export function useVideoCallViewModel(initialRoomId: string) {
     setPremiumPrompt("filter");
   }, [isGuest, isPremium]);
 
-  // Save the selected preference for Next Stranger.
+  // Open PLUS subscription plans.
+  const handleOpenSubscription = useCallback(() => {
+    if (isGuest) {
+      setPremiumPrompt("login");
+      return;
+    }
+
+    setIsMobileMenuOpen(false);
+    setPremiumPrompt(null);
+    setIsSubscriptionOpen(true);
+  }, [isGuest]);
+
+  // Save selected gender preference.
   const handleSelectGenderPreference = useCallback(
     (preference: GenderPreference) => {
       if (!isPremium) return;
@@ -774,6 +946,7 @@ export function useVideoCallViewModel(initialRoomId: string) {
     [isPremium, showToast]
   );
 
+  // Cleanup when the page is unmounted.
   useEffect(() => {
     return () => {
       mountedRef.current = false;
@@ -840,6 +1013,17 @@ export function useVideoCallViewModel(initialRoomId: string) {
     isGuest,
     isPremium,
 
+    // Upcoming subscription
+    upcomingPlanName,
+    upcomingPlanStartsAt,
+    upcomingPlanExpiresAt,
+    hasUpcomingPlan,
+
+    // PLUS subscription modal
+    isSubscriptionOpen,
+    setIsSubscriptionOpen,
+    handleOpenSubscription,
+
     // Gender filter
     partnerGenderPreference,
     premiumPrompt,
@@ -847,4 +1031,6 @@ export function useVideoCallViewModel(initialRoomId: string) {
     handleOpenGenderFilter,
     handleSelectGenderPreference,
   };
+
 }
+

@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
@@ -28,8 +27,6 @@ export default function LoginForm() {
 
   // ALREADY LOGGED-IN USER CHECK
   useEffect(() => {
-    let isMounted = true;
-
     const checkLogin = async () => {
       const token = localStorage.getItem("token");
 
@@ -47,7 +44,7 @@ export default function LoginForm() {
         });
 
         if (res.ok) {
-          router.replace("/dashboard");
+          router.replace("/");
           return;
         }
 
@@ -58,10 +55,6 @@ export default function LoginForm() {
     };
 
     checkLogin();
-
-    return () => {
-      isMounted = false;
-    };
   }, [router]);
 
   // LOGIN SUBMIT
@@ -101,7 +94,7 @@ export default function LoginForm() {
 
       localStorage.setItem("token", data.token);
 
-      router.replace("/dashboard");
+      router.replace("/");
     } catch (err) {
       setError(
         "An unexpected error occurred. Please try again."
@@ -114,7 +107,6 @@ export default function LoginForm() {
 
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-slate-50 px-4 py-10 text-slate-900">
-
       {/* BACKGROUND EFFECTS */}
       <div className="pointer-events-none absolute -top-24 left-1/2 h-72 w-72 -translate-x-1/2 rounded-full bg-blue-500/10 blur-3xl" />
 
@@ -122,7 +114,6 @@ export default function LoginForm() {
 
       {/* LOGIN CARD */}
       <div className="relative z-10 w-full max-w-md rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xl shadow-slate-200/60 sm:p-8">
-
         {/* HEADER */}
         <div className="mb-6 flex items-center justify-between">
           <Link
@@ -172,7 +163,6 @@ export default function LoginForm() {
           onSubmit={handleSubmit}
           className="space-y-4"
         >
-
           {/* EMAIL */}
           <div>
             <label
@@ -262,7 +252,7 @@ export default function LoginForm() {
               </>
             ) : (
               <>
-                <span>Continue to Dashboard</span>
+                <span>Continue to Chat</span>
                 <ArrowRight className="h-4 w-4" />
               </>
             )}

@@ -107,10 +107,10 @@ export default function initializeSocket(io: Server) {
           data.type === "text" ? "text" : "video";
 
         /*
-         * VERIFY ACTIVE SUBSCRIPTION AND ACTIVE PLAN
+         * VERIFY ACTIVE SUBSCRIPTION
          *
          * Guest / Free = no gender filtering.
-         * Premium = valid subscription + active plan.
+         * Premium = active subscription + active plan.
          */
         let hasActiveSubscription = false;
 
@@ -148,16 +148,13 @@ export default function initializeSocket(io: Server) {
               error
             );
 
-            // Fail closed: no premium filtering.
+            // Fail closed.
             hasActiveSubscription = false;
           }
         }
 
         /*
-         * RESOLVE PARTNER GENDER PREFERENCE
-         *
-         * Guest / Free = any
-         * Premium = requested female / male / any
+         * RESOLVE GENDER PREFERENCE
          */
         let partnerGenderPreference: GenderPreference = "any";
 
@@ -174,8 +171,17 @@ export default function initializeSocket(io: Server) {
         }
 
         /*
-         * BUILD TRUSTED CURRENT USER
+         * BUILD CURRENT USER
          */
+        const requestedGender =
+          data.gender?.toLowerCase();
+
+        const gender =
+          requestedGender === "female" ||
+          requestedGender === "male"
+            ? requestedGender
+            : "any";
+
         const currentUser: WaitingUser = {
           userId: authUser?.id ?? socket.id,
 
@@ -186,7 +192,7 @@ export default function initializeSocket(io: Server) {
 
           isGuest: !authUser,
 
-          gender: data.gender ?? "any",
+          gender,
 
           type: chatType,
 
@@ -217,7 +223,7 @@ export default function initializeSocket(io: Server) {
         );
 
         /*
-         * NO COMPATIBLE PARTNER FOUND
+         * NO PARTNER FOUND
          */
         if (!waitingUser) {
           addToQueue(currentUser);
@@ -293,11 +299,8 @@ export default function initializeSocket(io: Server) {
         /*
          * MATCH FOUND
          *
-         * New user:
-         * initiator = true
-         *
-         * Waiting user:
-         * initiator = false
+         * New user: initiator = true
+         * Waiting user: initiator = false
          */
         socket.emit(SOCKET_EVENTS.MATCH_FOUND, {
           roomId,
@@ -346,7 +349,10 @@ export default function initializeSocket(io: Server) {
     socket.on(
       SOCKET_EVENTS.JOIN_ROOM,
       (roomId: string) => {
-        if (typeof roomId !== "string" || !roomId.trim()) {
+        if (
+          typeof roomId !== "string" ||
+          !roomId.trim()
+        ) {
           return;
         }
 
@@ -378,24 +384,31 @@ export default function initializeSocket(io: Server) {
 
     /*
      * VIDEO CALL ENDED
+     *
+     * Notify the other participant before leaving.
      */
     socket.on(
       "video-call-ended",
       (data: { roomId: string }) => {
         if (
           !data?.roomId ||
+          typeof data.roomId !== "string" ||
           !socket.rooms.has(data.roomId)
         ) {
           return;
         }
 
-        console.log(`Video call ended by: ${socket.id}`);
+        console.log(
+          `Video call ended by: ${socket.id}`,
+          `Room: ${data.roomId}`
+        );
 
         removeFromQueue(socket.id);
 
         markIdle(socket.id);
 
         socket.to(data.roomId).emit("video-call-ended", {
+          roomId: data.roomId,
           from: socket.id,
         });
       }
@@ -465,7 +478,10 @@ export default function initializeSocket(io: Server) {
         roomId: string;
         offer: RTCSessionDescriptionInit;
       }) => {
-        if (!data?.roomId || !socket.rooms.has(data.roomId)) {
+        if (
+          !data?.roomId ||
+          !socket.rooms.has(data.roomId)
+        ) {
           return;
         }
 
@@ -486,7 +502,10 @@ export default function initializeSocket(io: Server) {
         roomId: string;
         answer: RTCSessionDescriptionInit;
       }) => {
-        if (!data?.roomId || !socket.rooms.has(data.roomId)) {
+        if (
+          !data?.roomId ||
+          !socket.rooms.has(data.roomId)
+        ) {
           return;
         }
 
@@ -507,7 +526,10 @@ export default function initializeSocket(io: Server) {
         roomId: string;
         candidate: RTCIceCandidateInit;
       }) => {
-        if (!data?.roomId || !socket.rooms.has(data.roomId)) {
+        if (
+          !data?.roomId ||
+          !socket.rooms.has(data.roomId)
+        ) {
           return;
         }
 

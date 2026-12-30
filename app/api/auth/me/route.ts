@@ -1,9 +1,29 @@
+
 import { NextRequest, NextResponse } from "next/server";
+
 import User from "@/features/auth/models/User.model";
 import UserSubscription from "@/features/admin/models/UserSubscription.model";
 import "@/features/admin/models/SubscriptionPlan.model";
+
 import { connectToDatabase } from "@/infrastructure/database/connection";
 import { verifyToken } from "@/infrastructure/security/jwt";
+
+type SubscriptionPlanData = {
+  name: string;
+  slug: string;
+  billingCycle: string;
+  isActive: boolean;
+};
+
+function getPlanType(
+  slug?: string
+): "free" | "pro" | "vip" {
+  if (!slug) {
+    return "free";
+  }
+
+  return slug.toLowerCase().includes("vip") ? "vip" : "pro";
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -42,8 +62,8 @@ export async function GET(req: NextRequest) {
 
     const now = new Date();
 
-    // Find valid subscriptions whose plans are also active.
-    const subscriptions = await UserSubscription.find({
+    // 1. Find subscriptions that are active right now.
+    const currentSubscriptions = await UserSubscription.find({
       userId: user._id,
       status: "active",
       startsAt: { $lte: now },
@@ -52,55 +72,92 @@ export async function GET(req: NextRequest) {
         { expiresAt: { $gt: now } },
       ],
     })
-      .sort({ createdAt: -1 })
+      .sort({ startsAt: -1, createdAt: -1 })
       .populate({
         path: "planId",
         select: "name slug billingCycle isActive",
       });
 
-    const subscription = subscriptions.find((item) => {
+    const currentSubscription = currentSubscriptions.find((item) => {
       const itemPlan = item.planId as unknown as
-        | { isActive?: boolean }
+        | SubscriptionPlanData
         | null;
 
       return Boolean(itemPlan?.isActive);
     });
 
-    const plan = subscription?.planId as unknown as
-      | {
-          name: string;
-          slug: string;
-          billingCycle: string;
-          isActive: boolean;
-        }
+    // 2. Find the next approved subscription that has not started yet.
+    const upcomingSubscriptions = await UserSubscription.find({
+      userId: user._id,
+      status: "active",
+      startsAt: { $gt: now },
+      $or: [
+        { expiresAt: null },
+        { expiresAt: { $gt: now } },
+      ],
+    })
+      .sort({ startsAt: 1, createdAt: 1 })
+      .populate({
+        path: "planId",
+        select: "name slug billingCycle isActive",
+      });
+
+    const upcomingSubscription = upcomingSubscriptions.find((item) => {
+      const itemPlan = item.planId as unknown as
+        | SubscriptionPlanData
+        | null;
+
+      return Boolean(itemPlan?.isActive);
+    });
+
+    const currentPlan = currentSubscription?.planId as unknown as
+      | SubscriptionPlanData
       | null
       | undefined;
 
-    const isPremium = Boolean(subscription && plan?.isActive);
+    const upcomingPlan = upcomingSubscription?.planId as unknown as
+      | SubscriptionPlanData
+      | null
+      | undefined;
 
-    let planType: "free" | "pro" | "vip" = "free";
+    const isPremium = Boolean(
+      currentSubscription && currentPlan?.isActive
+    );
 
-    if (isPremium && plan?.slug) {
-      planType = plan.slug.toLowerCase().includes("vip")
-        ? "vip"
-        : "pro";
-    }
+    const planType = isPremium
+      ? getPlanType(currentPlan?.slug)
+      : "free";
 
     return NextResponse.json({
       success: true,
       user: {
         ...user.toObject(),
+
+        // Current plan access
         isPremium,
         planType,
-        planExpiresAt: subscription?.expiresAt ?? null,
-        subscription: subscription
+
+        planExpiresAt: currentSubscription?.expiresAt ?? null,
+
+        subscription: currentSubscription
           ? {
-              status: subscription.status,
-              source: subscription.source,
-              startsAt: subscription.startsAt,
-              expiresAt: subscription.expiresAt,
-              autoRenew: subscription.autoRenew,
-              plan,
+              status: currentSubscription.status,
+              source: currentSubscription.source,
+              startsAt: currentSubscription.startsAt,
+              expiresAt: currentSubscription.expiresAt,
+              autoRenew: currentSubscription.autoRenew,
+              plan: currentPlan,
+            }
+          : null,
+
+        // Next approved plan
+        upcomingSubscription: upcomingSubscription
+          ? {
+              status: "upcoming",
+              source: upcomingSubscription.source,
+              startsAt: upcomingSubscription.startsAt,
+              expiresAt: upcomingSubscription.expiresAt,
+              plan: upcomingPlan,
             }
           : null,
       },

@@ -80,12 +80,18 @@ export async function POST(req: NextRequest) {
     user.lastSeen = new Date();
     await user.save();
 
+    const jwtSecret = process.env.JWT_SECRET;
+
+    if (!jwtSecret) {
+      throw new Error("JWT_SECRET is not configured.");
+    }
+
     const token = jwt.sign(
       {
         id: user._id.toString(),
         role: user.role,
       },
-      process.env.JWT_SECRET!,
+      jwtSecret,
       { expiresIn: "7d" }
     );
 
@@ -114,8 +120,10 @@ export async function POST(req: NextRequest) {
       sameSite: "lax",
       secure: process.env.NODE_ENV === "production",
       maxAge: 60 * 60 * 24 * 7,
+      path: "/",
     });
 
+    // Important: return the response
     return res;
   } catch (error) {
     console.error("Login API error:", error);

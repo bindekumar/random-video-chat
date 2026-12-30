@@ -1,4 +1,3 @@
-
 export const ICE_SERVERS: RTCConfiguration = {
   iceServers: [
     {
@@ -17,6 +16,7 @@ export const VIDEO_SOCKET_EVENTS = {
   OFFER: "video-offer",
   ANSWER: "video-answer",
   ICE_CANDIDATE: "ice-candidate",
+  CALL_ENDED: "video-call-ended",
 } as const;
 
 export const VIDEO_DEFAULTS = {

@@ -1,7 +1,8 @@
 
 "use client";
 
-import { use } from "react";
+import { use, useState } from "react";
+import { useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -28,10 +29,13 @@ import {
   MicOff,
   UserPlus,
   LogIn,
+  LogOut,
   CheckCircle2,
+  CalendarDays,
 } from "lucide-react";
 
 import { useVideoCallViewModel } from "@/features/video-call/viewmodels/video-call.viewmodel";
+import VideoSubscriptionModal from "@/features/video-call/components/VideoSubscriptionModal";
 
 interface Props {
   params: Promise<{
@@ -39,9 +43,56 @@ interface Props {
   }>;
 }
 
+type VideoCallExperienceProps = {
+  initialRoomId: string;
+};
+
+// Existing video route: /video/[roomId]
 export default function VideoCallPage({ params }: Props) {
   const { roomId } = use(params);
-  const vm = useVideoCallViewModel(roomId);
+
+  return <VideoCallExperience initialRoomId={roomId} />;
+}
+
+// Reusable Video Calling page for /dashboard and /video/[roomId].
+export function VideoCallExperience({
+  initialRoomId,
+}: VideoCallExperienceProps) {
+  const vm = useVideoCallViewModel(initialRoomId);
+  const router = useRouter();
+
+  const [isDesktopProfileOpen, setIsDesktopProfileOpen] =
+    useState(false);
+
+  // LOGOUT
+  const handleLogout = () => {
+    vm.handleStopCall();
+
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
+    sessionStorage.removeItem("vchatz_partner_gender_preference");
+
+    setIsDesktopProfileOpen(false);
+    vm.setIsMobileMenuOpen(false);
+
+    router.replace("/");
+  };
+
+  const formatPlanDate = (date?: string | null) => {
+    if (!date) return "Lifetime";
+
+    const parsedDate = new Date(date);
+
+    if (Number.isNaN(parsedDate.getTime())) {
+      return "Not available";
+    }
+
+    return parsedDate.toLocaleDateString("en-IN", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+  };
 
   const genderOptions = [
     {
@@ -90,6 +141,7 @@ export default function VideoCallPage({ params }: Props) {
 
         {/* DESKTOP OPTIONS */}
         <div className="hidden items-center gap-3 lg:flex">
+          {/* CURRENT PLAN */}
           <div className="flex items-center gap-2 rounded-full border border-blue-100 bg-blue-50 px-3 py-1.5">
             {vm.isPremium ? (
               <Crown className="h-4 w-4 text-amber-500" />
@@ -102,50 +154,111 @@ export default function VideoCallPage({ params }: Props) {
             </span>
           </div>
 
-          {!vm.isPremium && (
-            <Link
-              href={vm.isGuest ? "/login" : "/premium"}
-              className="flex items-center gap-1.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:opacity-90"
-            >
-              <Crown className="h-3.5 w-3.5" />
-              {vm.isGuest ? "Login" : "Upgrade"}
-            </Link>
+          {/* UPCOMING PLAN */}
+          {vm.hasUpcomingPlan && (
+            <div className="flex max-w-[250px] items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5">
+              <CalendarDays className="h-4 w-4 shrink-0 text-emerald-600" />
+
+              <div className="min-w-0">
+                <p className="truncate text-[10px] font-extrabold text-emerald-800">
+                  Next: {vm.upcomingPlanName}
+                </p>
+
+                <p className="text-[9px] text-emerald-700">
+                  Starts: {formatPlanDate(vm.upcomingPlanStartsAt)}
+                </p>
+              </div>
+            </div>
           )}
 
-          <div className="flex items-center gap-2 border-l border-slate-200 pl-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#1455e8] to-purple-600 text-white">
-              <User className="h-4 w-4" />
-            </div>
+          {/* PLUS BUTTON */}
+          <button
+            type="button"
+            onClick={vm.handleOpenSubscription}
+            className="flex items-center gap-1.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:opacity-90"
+          >
+            <Crown className="h-3.5 w-3.5" />
+            PLUS
+          </button>
 
-            <div className="max-w-[150px] text-left">
-              <p className="truncate text-xs font-bold text-slate-900">
-                {vm.currentUsername || "Guest"}
-              </p>
+          {/* DESKTOP PROFILE */}
+          <div className="relative border-l border-slate-200 pl-3">
+            <button
+              type="button"
+              onClick={() =>
+                setIsDesktopProfileOpen((previous) => !previous)
+              }
+              className="flex items-center gap-2 rounded-xl p-1.5 transition hover:bg-slate-100"
+            >
+              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#1455e8] to-purple-600 text-white">
+                <User className="h-4 w-4" />
+              </div>
 
-              <p className="text-[10px] font-semibold text-slate-500">
-                {vm.isGuest ? "Guest User" : "VChatz Member"}
-              </p>
-            </div>
+              <div className="max-w-[150px] text-left">
+                <p className="truncate text-xs font-bold text-slate-900">
+                  {vm.currentUsername || "Guest"}
+                </p>
+
+                <p className="text-[10px] font-semibold text-slate-500">
+                  {vm.isGuest ? "Guest User" : "VChatz Member"}
+                </p>
+              </div>
+            </button>
+
+            {isDesktopProfileOpen && !vm.isGuest && (
+              <div className="absolute right-0 top-full z-[100] mt-2 w-52 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+                <div className="border-b border-slate-100 px-3 py-2">
+                  <p className="truncate text-sm font-bold text-slate-900">
+                    {vm.currentUsername || "User"}
+                  </p>
+
+                  <p className="text-xs text-slate-500">
+                    {vm.planName || "Free Plan"}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="mt-1 flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-bold text-rose-600 transition hover:bg-rose-50"
+                >
+                  <LogOut className="h-4 w-4" />
+                  Logout
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* MOBILE PROFILE TOGGLE */}
-        <button
-          type="button"
-          onClick={() =>
-            vm.setIsMobileMenuOpen((previous) => !previous)
-          }
-          className="flex h-9 w-9 items-center justify-center rounded-xl border border-blue-100 bg-gradient-to-br from-blue-50 to-orange-50 text-[#1455e8] shadow-xs transition-all hover:shadow active:scale-95 lg:hidden"
-        >
-          {vm.isMobileMenuOpen ? (
-            <X className="h-4 w-4" />
-          ) : (
-            <User className="h-4 w-4" />
-          )}
-        </button>
+        {/* MOBILE PLUS AND PROFILE */}
+        <div className="flex items-center gap-2 lg:hidden">
+          <button
+            type="button"
+            onClick={vm.handleOpenSubscription}
+            className="flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 px-3 text-xs font-bold text-white shadow-sm transition hover:opacity-90 active:scale-95"
+          >
+            <Crown className="h-4 w-4" />
+            PLUS
+          </button>
+
+          {/* PROFILE BUTTON */}
+          <button
+            type="button"
+            onClick={() =>
+              vm.setIsMobileMenuOpen((previous) => !previous)
+            }
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-blue-100 bg-gradient-to-br from-blue-50 to-orange-50 text-[#1455e8] shadow-xs transition-all hover:shadow active:scale-95"
+          >
+            {vm.isMobileMenuOpen ? (
+              <X className="h-4 w-4" />
+            ) : (
+              <User className="h-4 w-4" />
+            )}
+          </button>
+        </div>
       </header>
 
-      {/* MOBILE MENU DRAWER */}
+      {/* MOBILE PROFILE MENU */}
       <div
         className={`absolute left-0 top-12 z-40 w-full border-b border-slate-200/80 bg-white/95 px-4 py-4 shadow-2xl backdrop-blur-xl transition-all duration-300 ease-in-out lg:hidden ${
           vm.isMobileMenuOpen
@@ -154,6 +267,7 @@ export default function VideoCallPage({ params }: Props) {
         }`}
       >
         <div className="flex flex-col gap-3">
+          {/* USER PROFILE */}
           <div className="flex items-center gap-3 border-b border-slate-100 pb-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-[#1455e8] to-purple-600 text-white">
               <User className="h-5 w-5" />
@@ -170,6 +284,7 @@ export default function VideoCallPage({ params }: Props) {
             </div>
           </div>
 
+          {/* CURRENT PLAN */}
           <div className="flex items-center justify-between rounded-xl border border-blue-100 bg-blue-50 px-3 py-2.5">
             <div className="flex items-center gap-2">
               {vm.isPremium ? (
@@ -178,9 +293,15 @@ export default function VideoCallPage({ params }: Props) {
                 <Star className="h-4 w-4 text-blue-600" />
               )}
 
-              <span className="text-xs font-bold text-slate-800">
-                {vm.planName || "Free Plan"}
-              </span>
+              <div>
+                <p className="text-[9px] font-semibold uppercase text-blue-500">
+                  Current Plan
+                </p>
+
+                <span className="text-xs font-bold text-slate-800">
+                  {vm.planName || "Free Plan"}
+                </span>
+              </div>
             </div>
 
             {vm.isPremium && (
@@ -188,16 +309,67 @@ export default function VideoCallPage({ params }: Props) {
             )}
           </div>
 
-          {!vm.isPremium && (
-            <Link
-              href={vm.isGuest ? "/login" : "/premium"}
-              onClick={() => vm.setIsMobileMenuOpen(false)}
-              className="flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 py-2.5 text-xs font-bold text-white"
-            >
-              <Crown className="h-4 w-4" />
-              {vm.isGuest ? "Login to Upgrade" : "Upgrade Plan"}
-            </Link>
+          {/* UPCOMING PLAN */}
+          {vm.hasUpcomingPlan && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+              <div className="flex items-center gap-2">
+                <Crown className="h-4 w-4 shrink-0 text-emerald-600" />
+
+                <div className="min-w-0">
+                  <p className="text-[9px] font-semibold uppercase text-emerald-600">
+                    Upcoming Plan
+                  </p>
+
+                  <p className="truncate text-sm font-extrabold text-emerald-800">
+                    {vm.upcomingPlanName}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-3 space-y-2 border-t border-emerald-200 pt-2">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="text-emerald-700">
+                    Start Date
+                  </span>
+
+                  <span className="font-bold text-emerald-900">
+                    {formatPlanDate(vm.upcomingPlanStartsAt)}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="text-emerald-700">
+                    Expiry Date
+                  </span>
+
+                  <span className="font-bold text-emerald-900">
+                    {formatPlanDate(vm.upcomingPlanExpiresAt)}
+                  </span>
+                </div>
+              </div>
+
+              <p className="mt-3 text-[10px] leading-4 text-emerald-700">
+                Your next subscription will start automatically after
+                your current plan expires.
+              </p>
+            </div>
           )}
+
+          {/* MOBILE LOGOUT - ONLY LOGGED IN USERS */}
+          {!vm.isGuest && (
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-bold text-rose-600 transition hover:bg-rose-100"
+            >
+              <LogOut className="h-4 w-4" />
+              Logout
+            </button>
+          )}
+
+          <p className="text-center text-[10px] text-slate-400">
+            Tap PLUS in the header to view subscription plans.
+          </p>
         </div>
       </div>
 
@@ -737,13 +909,17 @@ export default function VideoCallPage({ params }: Props) {
                   Female, Male or All Gender.
                 </p>
 
-                <Link
-                  href="/premium"
+                <button
+                  type="button"
+                  onClick={() => {
+                    vm.setPremiumPrompt(null);
+                    vm.handleOpenSubscription();
+                  }}
                   className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 py-3 text-sm font-bold text-white hover:opacity-90"
                 >
                   <Crown className="h-4 w-4" />
-                  View Premium Plans
-                </Link>
+                  View PLUS Plans
+                </button>
               </>
             )}
 
@@ -810,6 +986,13 @@ export default function VideoCallPage({ params }: Props) {
             )}
           </div>
         </div>
+      )}
+
+      {/* PLUS SUBSCRIPTION MODAL */}
+      {vm.isSubscriptionOpen && (
+        <VideoSubscriptionModal
+          onClose={() => vm.setIsSubscriptionOpen(false)}
+        />
       )}
 
       {/* FLOATING CHAT ICON */}

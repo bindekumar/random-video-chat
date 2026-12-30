@@ -1,4 +1,3 @@
-
 export interface VideoReplyPayload {
   id: string;
   sender: string;
@@ -40,6 +39,11 @@ export interface VideoAnswerPayload {
 export interface IceCandidatePayload {
   roomId?: string;
   candidate: RTCIceCandidateInit;
+}
+
+export interface VideoCallEndedPayload {
+  roomId: string;
+  from?: string;
 }
 
 export interface SendVideoMessagePayload extends VideoMessage {

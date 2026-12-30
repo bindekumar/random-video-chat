@@ -1,4 +1,3 @@
-
 import { socket } from "@/lib/socket";
 import { getCurrentUser } from "@/lib/auth";
 import { SOCKET_EVENTS } from "@/servers/socket/events";
@@ -19,6 +18,7 @@ import type {
   VideoOfferPayload,
   VideoAnswerPayload,
   IceCandidatePayload,
+  VideoCallEndedPayload,
   SendVideoMessagePayload,
   DeleteVideoMessagePayload,
 } from "@/features/video-call/types/video-call.types";
@@ -39,6 +39,17 @@ export function leaveVideoRoom(roomId: string): void {
   if (!roomId) return;
 
   socket.emit(SOCKET_EVENTS.LEAVE_ROOM, roomId);
+}
+
+/**
+ * Notify the other participant before leaving a video room.
+ */
+export function endVideoCall(roomId: string): void {
+  if (!roomId || !socket.connected) return;
+
+  socket.emit(VIDEO_SOCKET_EVENTS.CALL_ENDED, {
+    roomId,
+  });
 }
 
 export function sendVideoOffer(
@@ -73,7 +84,7 @@ export function deleteVideoChatMessage(
 
 /**
  * Start searching for the next video stranger.
- * Preserve the user's own gender and selected partner preference.
+ * Preserve the user's gender and selected partner preference.
  */
 export function startNextVideoStranger(roomId: string): void {
   const currentUser = getCurrentUser();
@@ -90,13 +101,11 @@ export function startNextVideoStranger(roomId: string): void {
         )
       : null;
 
-  // User's own gender must be male or female.
   const gender: Gender =
-  savedGender === "female" || savedGender === "male"
-    ? savedGender
-    : "male";
+    savedGender === "female" || savedGender === "male"
+      ? savedGender
+      : "male";
 
-  // Partner preference can be female, male, or any.
   const partnerGenderPreference: GenderPreference =
     savedPreference === "female" ||
     savedPreference === "male" ||
@@ -104,6 +113,8 @@ export function startNextVideoStranger(roomId: string): void {
       ? savedPreference
       : "any";
 
+  // Notify the old partner before leaving the room.
+  endVideoCall(roomId);
   leaveVideoRoom(roomId);
 
   socket.emit(SOCKET_EVENTS.START_CHAT, {
@@ -124,6 +135,7 @@ export function subscribeVideoEvents(handlers: {
   onVideoOffer: (data: VideoOfferPayload) => void;
   onVideoAnswer: (data: VideoAnswerPayload) => void;
   onIceCandidate: (data: IceCandidatePayload) => void;
+  onCallEnded: (data: VideoCallEndedPayload) => void;
   onMessageDeleted: (messageId: string) => void;
 }): () => void {
   const handleConnect = () => handlers.onConnect();
@@ -148,7 +160,13 @@ export function subscribeVideoEvents(handlers: {
     handlers.onIceCandidate(data);
   };
 
-  const handleMessageDeleted = (data: { messageId: string }) => {
+  const handleCallEnded = (data: VideoCallEndedPayload) => {
+    handlers.onCallEnded(data);
+  };
+
+  const handleMessageDeleted = (data: {
+    messageId: string;
+  }) => {
     handlers.onMessageDeleted(data.messageId);
   };
 
@@ -157,8 +175,18 @@ export function subscribeVideoEvents(handlers: {
   socket.on(SOCKET_EVENTS.MATCH_FOUND, handleMatchFound);
   socket.on(VIDEO_SOCKET_EVENTS.OFFER, handleVideoOffer);
   socket.on(VIDEO_SOCKET_EVENTS.ANSWER, handleVideoAnswer);
-  socket.on(VIDEO_SOCKET_EVENTS.ICE_CANDIDATE, handleIceCandidate);
-  socket.on(SOCKET_EVENTS.MESSAGE_DELETED, handleMessageDeleted);
+  socket.on(
+    VIDEO_SOCKET_EVENTS.ICE_CANDIDATE,
+    handleIceCandidate
+  );
+  socket.on(
+    VIDEO_SOCKET_EVENTS.CALL_ENDED,
+    handleCallEnded
+  );
+  socket.on(
+    SOCKET_EVENTS.MESSAGE_DELETED,
+    handleMessageDeleted
+  );
 
   return () => {
     socket.off("connect", handleConnect);
@@ -166,8 +194,18 @@ export function subscribeVideoEvents(handlers: {
     socket.off(SOCKET_EVENTS.MATCH_FOUND, handleMatchFound);
     socket.off(VIDEO_SOCKET_EVENTS.OFFER, handleVideoOffer);
     socket.off(VIDEO_SOCKET_EVENTS.ANSWER, handleVideoAnswer);
-    socket.off(VIDEO_SOCKET_EVENTS.ICE_CANDIDATE, handleIceCandidate);
-    socket.off(SOCKET_EVENTS.MESSAGE_DELETED, handleMessageDeleted);
+    socket.off(
+      VIDEO_SOCKET_EVENTS.ICE_CANDIDATE,
+      handleIceCandidate
+    );
+    socket.off(
+      VIDEO_SOCKET_EVENTS.CALL_ENDED,
+      handleCallEnded
+    );
+    socket.off(
+      SOCKET_EVENTS.MESSAGE_DELETED,
+      handleMessageDeleted
+    );
   };
 }
 

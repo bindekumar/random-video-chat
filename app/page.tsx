@@ -36,6 +36,7 @@ export default function Home() {
     const checkLogin = async () => {
       const token = localStorage.getItem("token");
 
+      // Guest user: Home page open rahega.
       if (!token) {
         if (isMounted) {
           setCheckingAuth(false);
@@ -52,12 +53,17 @@ export default function Home() {
           cache: "no-store",
         });
 
-        if (res.ok) {
+        const result = await res.json();
+
+        // Logged-in user: directly video calling dashboard.
+        if (res.ok && result.success) {
           router.replace("/dashboard");
           return;
         }
 
+        // Invalid token: clear old login data.
         localStorage.removeItem("token");
+        localStorage.removeItem("user");
       } catch (error) {
         console.error("Login verification error:", error);
       }
@@ -67,7 +73,7 @@ export default function Home() {
       }
     };
 
-    checkLogin();
+    void checkLogin();
 
     return () => {
       isMounted = false;
@@ -89,8 +95,7 @@ export default function Home() {
       <Header />
 
       <main className="relative z-10 w-full flex-1">
-        <section className="relative mx-auto w-full pt-8 pb-12 sm:pt-16 sm:pb-16 max-w-[1440px] overflow-hidden bg-[#eef3f9]">
-
+        <section className="relative mx-auto w-full max-w-[1440px] overflow-hidden bg-[#eef3f9] pt-8 pb-12 sm:pt-16 sm:pb-16">
           {/* BACKGROUND IMAGE */}
           <div className="absolute inset-0 z-0 bg-img-first">
             <Image
@@ -106,7 +111,7 @@ export default function Home() {
           {/* FLOATING MALE USER CARD */}
           <div className="pointer-events-none absolute right-4 top-6 z-20 sm:right-5 sm:top-[55px] md:right-[8%] md:top-[65px] lg:left-[57%] lg:right-auto lg:top-[100px]">
             <div className="relative h-[65px] w-[75px] overflow-hidden rounded-[14px] border-[2px] border-white bg-white shadow-[0_10px_20px_rgba(0,0,0,0.12)] sm:h-[80px] sm:w-[90px] md:h-[95px] md:w-[105px] lg:h-[105px] lg:w-[115px] xl:h-[115px] xl:w-[125px]">
-              <span className="absolute left-1.5 top-1.5 z-30 h-2 w-2 sm:h-2.5 sm:w-2.5 rounded-full border-2 border-white bg-[#10b981] shadow-sm" />
+              <span className="absolute left-1.5 top-1.5 z-30 h-2 w-2 rounded-full border-2 border-white bg-[#10b981] shadow-sm sm:h-2.5 sm:w-2.5" />
 
               <Image
                 src="/male-user-preview.png"
@@ -119,11 +124,9 @@ export default function Home() {
           </div>
 
           {/* HERO CONTENT */}
-          <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-col items-center px-4 pt-6 pb-10 sm:px-6 sm:pb-12 lg:grid lg:grid-cols-12 lg:items-center lg:gap-6 lg:px-8 lg:py-16 xl:px-10 mt-mobile-view">
-
+          <div className="relative z-10 mx-auto mt-mobile-view flex w-full max-w-7xl flex-col items-center px-4 pt-6 pb-10 sm:px-6 sm:pb-12 lg:grid lg:grid-cols-12 lg:items-center lg:gap-6 lg:px-8 lg:py-16 xl:px-10">
             {/* LEFT CONTENT */}
             <section className="flex w-full flex-col items-center text-center lg:col-span-7 lg:items-start lg:text-left">
-
               <div className="mb-4 inline-flex items-center gap-1.5 rounded-full bg-white/95 px-3.5 py-1.5 shadow-sm backdrop-blur-md sm:mb-5 sm:px-4 lg:mb-3">
                 <span className="h-2 w-2 animate-pulse rounded-full bg-[#10b981]" />
                 <span className="text-[11px] font-bold text-[#10b981] sm:text-sm">
@@ -146,7 +149,6 @@ export default function Home() {
 
               {/* FEATURE ICONS */}
               <div className="mt-5 flex w-full items-start justify-center gap-8 sm:mt-8 sm:gap-12 lg:justify-start lg:gap-8">
-
                 <div className="flex shrink-0 flex-col items-center gap-1.5">
                   <div className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-100/50 bg-white/95 text-blue-600 shadow-md sm:h-11 sm:w-11">
                     <MessageCircle className="h-4 w-4 sm:h-5 sm:w-5" />
@@ -179,7 +181,6 @@ export default function Home() {
             {/* CHAT SETUP CARD */}
             <section className="mt-6 flex w-full justify-center sm:mt-8 md:mt-10 lg:col-span-5 lg:mt-0 lg:justify-end">
               <div className="w-full max-w-[360px] rounded-[18px] border border-white/80 bg-white/95 p-4 shadow-[0_15px_35px_rgba(15,23,42,0.08)] backdrop-blur-md sm:p-[18px] lg:max-w-[330px] xl:max-w-[350px]">
-
                 <h2 className="text-[18px] font-black leading-tight tracking-tight text-[#0f172a] sm:text-[19px]">
                   Start Chatting Now
                 </h2>
@@ -196,10 +197,9 @@ export default function Home() {
           </div>
 
           {/* BOTTOM FEATURES */}
-          <div className="mx-auto mt-8 w-full max-w-7xl px-4 sm:mt-12 sm:px-6 lg:mt-16 lg:px-8 banner-down-se">
+          <div className="banner-down-se mx-auto mt-8 w-full max-w-7xl px-4 sm:mt-12 sm:px-6 lg:mt-16 lg:px-8">
             <div className="rounded-[24px] border border-white bg-white p-3 shadow-[0_10px_30px_rgba(0,0,0,0.03)] sm:rounded-[26px] sm:p-4">
               <div className="grid grid-cols-1 divide-y divide-slate-100 sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
-
                 <FeatureItem
                   icon={<Lock className="h-5 w-5" />}
                   iconClass="bg-blue-50 text-blue-600"
@@ -227,7 +227,6 @@ export default function Home() {
                   title="Global Connections"
                   description="Meet people from around the world."
                 />
-
               </div>
             </div>
           </div>

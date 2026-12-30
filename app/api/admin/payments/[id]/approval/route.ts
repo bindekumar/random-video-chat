@@ -1,4 +1,5 @@
-﻿import { NextRequest, NextResponse } from "next/server";
+﻿
+import { NextRequest, NextResponse } from "next/server";
 import { Types } from "mongoose";
 
 import { connectToDatabase } from "@/infrastructure/database/connection";
@@ -11,6 +12,8 @@ import UserSubscription from "@/features/admin/models/UserSubscription.model";
 type RouteContext = {
   params: Promise<{ id: string }>;
 };
+
+const DAY_IN_MS = 24 * 60 * 60 * 1000;
 
 export async function POST(req: NextRequest, context: RouteContext) {
   try {
@@ -63,7 +66,10 @@ export async function POST(req: NextRequest, context: RouteContext) {
 
     if (rejectionReason.length > 500) {
       return NextResponse.json(
-        { success: false, message: "Rejection reason cannot exceed 500 characters." },
+        {
+          success: false,
+          message: "Rejection reason cannot exceed 500 characters.",
+        },
         { status: 400 }
       );
     }
@@ -78,7 +84,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
       );
     }
 
-    // 5. Only successful payments can be approved or rejected
+    // 5. Only successful payments can be reviewed
     if (payment.status !== "success") {
       return NextResponse.json(
         {
@@ -103,7 +109,8 @@ export async function POST(req: NextRequest, context: RouteContext) {
       return NextResponse.json(
         {
           success: false,
-          message: "Approval is already recorded, but subscription linking needs attention.",
+          message:
+            "Approval is already recorded, but subscription linking needs attention.",
         },
         { status: 409 }
       );
@@ -111,14 +118,20 @@ export async function POST(req: NextRequest, context: RouteContext) {
 
     if (payment.approvalStatus === "rejected") {
       return NextResponse.json(
-        { success: false, message: "This payment has already been rejected." },
+        {
+          success: false,
+          message: "This payment has already been rejected.",
+        },
         { status: 409 }
       );
     }
 
     if (payment.approvalStatus !== "pending") {
       return NextResponse.json(
-        { success: false, message: "This payment is not awaiting approval." },
+        {
+          success: false,
+          message: "This payment is not awaiting approval.",
+        },
         { status: 409 }
       );
     }
@@ -145,7 +158,10 @@ export async function POST(req: NextRequest, context: RouteContext) {
 
       if (!rejectedPayment) {
         return NextResponse.json(
-          { success: false, message: "Payment was already reviewed. Refresh and try again." },
+          {
+            success: false,
+            message: "Payment was already reviewed. Refresh and try again.",
+          },
           { status: 409 }
         );
       }
@@ -178,7 +194,10 @@ export async function POST(req: NextRequest, context: RouteContext) {
 
     if (!claimedPayment) {
       return NextResponse.json(
-        { success: false, message: "Payment was already reviewed. Refresh and try again." },
+        {
+          success: false,
+          message: "Payment was already reviewed. Refresh and try again.",
+        },
         { status: 409 }
       );
     }
@@ -191,18 +210,59 @@ export async function POST(req: NextRequest, context: RouteContext) {
         throw new Error("Purchased subscription plan was not found.");
       }
 
-      // 10. Calculate subscription expiry
-      const startsAt = new Date();
+      const now = new Date();
 
+      // 10. Find existing active and upcoming subscriptions.
+      // Future subscriptions are included so multiple purchases are queued
+      // one after another instead of overlapping.
+      const existingSubscriptions = await UserSubscription.find({
+        userId: claimedPayment.userId,
+        status: "active",
+        $or: [
+          { expiresAt: null },
+          { expiresAt: { $gt: now } },
+        ],
+      }).select("startsAt expiresAt");
+
+      // 11. A lifetime subscription has no expiry date.
+      // It must be manually ended before another plan can be scheduled.
+      const hasLifetimeSubscription = existingSubscriptions.some(
+        (item) => item.expiresAt === null
+      );
+
+      if (hasLifetimeSubscription) {
+        throw new Error(
+          "This user has a lifetime subscription. End that subscription manually before approving another plan."
+        );
+      }
+
+      // 12. Start after the latest existing subscription expiry.
+      // If there is no current subscription, start immediately.
+      let startsAt = now;
+
+      for (const existing of existingSubscriptions) {
+        const existingExpiry = existing.expiresAt;
+
+        if (
+          existingExpiry &&
+          existingExpiry.getTime() > startsAt.getTime()
+        ) {
+          startsAt = new Date(existingExpiry);
+        }
+      }
+
+      // 13. Calculate expiry from the actual start date.
       const expiresAt =
         plan.billingCycle === "lifetime" || plan.durationDays === null
           ? null
           : new Date(
-              startsAt.getTime() +
-                plan.durationDays * 24 * 60 * 60 * 1000
+              startsAt.getTime() + plan.durationDays * DAY_IN_MS
             );
 
-      // 11. Create subscription only after Admin approval
+      const isScheduled = startsAt.getTime() > now.getTime();
+
+      // 14. Create subscription only after Admin approval.
+      // A future startsAt means the subscription is approved but upcoming.
       const subscription = await UserSubscription.create({
         userId: claimedPayment.userId,
         planId: claimedPayment.planId,
@@ -219,10 +279,12 @@ export async function POST(req: NextRequest, context: RouteContext) {
           claimedPayment.gatewayPaymentId ||
           claimedPayment.gatewayOrderId,
         grantedBy: auth.admin._id,
-        adminNote: `Approved by admin. Payment gateway: ${claimedPayment.gateway}.`,
+        adminNote: isScheduled
+          ? `Approved by admin. Scheduled to start after the existing subscription. Payment gateway: ${claimedPayment.gateway}.`
+          : `Approved by admin. Subscription activated immediately. Payment gateway: ${claimedPayment.gateway}.`,
       });
 
-      // 12. Link subscription with payment
+      // 15. Link subscription with payment
       const linkedPayment = await Payment.updateOne(
         {
           _id: claimedPayment._id,
@@ -244,9 +306,14 @@ export async function POST(req: NextRequest, context: RouteContext) {
 
       return NextResponse.json({
         success: true,
-        message: "Payment approved and subscription activated successfully.",
+        message: isScheduled
+          ? "Payment approved. New subscription is scheduled to start after the current plan expires."
+          : "Payment approved and subscription activated successfully.",
         approvalStatus: "approved",
         subscriptionId: subscription._id,
+        subscriptionStatus: isScheduled ? "upcoming" : "active",
+        startsAt,
+        expiresAt,
       });
     } catch (activationError) {
       console.error("Admin subscription approval error:", activationError);
@@ -273,6 +340,16 @@ export async function POST(req: NextRequest, context: RouteContext) {
     }
   } catch (error) {
     console.error("Admin payment approval API error:", error);
+
+    const message =
+      error instanceof Error ? error.message : "";
+
+    if (message.includes("lifetime subscription")) {
+      return NextResponse.json(
+        { success: false, message },
+        { status: 409 }
+      );
+    }
 
     return NextResponse.json(
       {
