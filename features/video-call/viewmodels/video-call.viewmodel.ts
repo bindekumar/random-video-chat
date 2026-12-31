@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -47,6 +48,13 @@ type UpcomingSubscription = {
     billingCycle?: string;
     isActive?: boolean;
   } | null;
+};
+
+type TurnApiResponse = {
+  success: boolean;
+  message?: string;
+  iceServers?: RTCIceServer[];
+  expiresAt?: number;
 };
 
 export function useVideoCallViewModel(initialRoomId: string) {
@@ -185,7 +193,6 @@ export function useVideoCallViewModel(initialRoomId: string) {
           : "Free Plan"
       );
 
-      // Upcoming subscription does not grant premium access before its start date.
       if (
         upcoming?.status === "upcoming" &&
         upcoming.plan?.name &&
@@ -377,11 +384,46 @@ export function useVideoCallViewModel(initialRoomId: string) {
     }
   }, []);
 
+  // Load temporary TURN credentials before creating WebRTC peer.
   const createPeerConnection = useCallback(
-    (stream: MediaStream) => {
+    async (stream: MediaStream): Promise<RTCPeerConnection | null> => {
       cleanupPeerConnection();
 
-      const peer = new RTCPeerConnection(ICE_SERVERS);
+      let iceServers: RTCIceServer[] =
+        ICE_SERVERS.iceServers ?? [];
+
+      try {
+        const response = await fetch("/api/turn", {
+          method: "GET",
+          cache: "no-store",
+        });
+
+        const result: TurnApiResponse = await response.json();
+
+        if (
+          !response.ok ||
+          !result.success ||
+          !Array.isArray(result.iceServers)
+        ) {
+          throw new Error(
+            result.message || "TURN credentials unavailable"
+          );
+        }
+
+        iceServers = result.iceServers;
+
+        console.info("[WEBRTC] TURN credentials loaded");
+      } catch (error) {
+        console.error(
+          "[WEBRTC] TURN credentials unavailable. Using STUN fallback:",
+          error
+        );
+      }
+
+      const peer = new RTCPeerConnection({
+        iceServers,
+      });
+
       peerConnectionRef.current = peer;
 
       stream.getTracks().forEach((track) => {
@@ -403,6 +445,11 @@ export function useVideoCallViewModel(initialRoomId: string) {
 
       peer.onicecandidate = (event) => {
         if (event.candidate) {
+          console.info(
+            "[WEBRTC] ICE candidate type:",
+            event.candidate.type
+          );
+
           sendIceCandidate({
             roomId: currentRoomIdRef.current,
             candidate: event.candidate.toJSON(),
@@ -412,6 +459,8 @@ export function useVideoCallViewModel(initialRoomId: string) {
 
       peer.onconnectionstatechange = () => {
         const status = peer.connectionState;
+
+        console.info("[WEBRTC] Connection state:", status);
 
         if (status === "connected") {
           setIsConnected(true);
@@ -431,6 +480,11 @@ export function useVideoCallViewModel(initialRoomId: string) {
       };
 
       peer.oniceconnectionstatechange = () => {
+        console.info(
+          "[WEBRTC] ICE state:",
+          peer.iceConnectionState
+        );
+
         if (peer.iceConnectionState === "failed") {
           void peer.restartIce();
         }
@@ -477,12 +531,16 @@ export function useVideoCallViewModel(initialRoomId: string) {
       let peer = peerConnectionRef.current;
 
       if (!peer) {
-        peer = createPeerConnection(stream);
+        peer = await createPeerConnection(stream);
+
+        if (!peer) return;
       }
 
       try {
         if (peer.signalingState !== "stable") {
-          await peer.setLocalDescription({ type: "rollback" });
+          await peer.setLocalDescription({
+            type: "rollback",
+          });
         }
 
         await peer.setRemoteDescription(
@@ -492,6 +550,7 @@ export function useVideoCallViewModel(initialRoomId: string) {
         await processPendingCandidates();
 
         const answer = await peer.createAnswer();
+
         await peer.setLocalDescription(answer);
 
         sendVideoAnswer({
@@ -516,6 +575,7 @@ export function useVideoCallViewModel(initialRoomId: string) {
           await peer.setRemoteDescription(
             new RTCSessionDescription(data.answer)
           );
+
           await processPendingCandidates();
         }
       } catch (error) {
@@ -577,7 +637,9 @@ export function useVideoCallViewModel(initialRoomId: string) {
 
       if (!stream) return;
 
-      createPeerConnection(stream);
+      const peer = await createPeerConnection(stream);
+
+      if (!peer) return;
 
       if (shouldInitiateOffer(data)) {
         await createAndSendOffer();
@@ -663,7 +725,6 @@ export function useVideoCallViewModel(initialRoomId: string) {
 
     const unsubscribe = subscribeVideoEvents({
       onConnect: () => {
-        // Empty room ID is expected on the Dashboard before matching.
         if (currentRoomIdRef.current) {
           joinVideoRoom(currentRoomIdRef.current);
         }
@@ -707,7 +768,6 @@ export function useVideoCallViewModel(initialRoomId: string) {
   ]);
 
   // Initialize camera automatically only for an existing video room.
-  // Dashboard waits until the user starts matching and a partner is found.
   useEffect(() => {
     let cancelled = false;
 
@@ -724,7 +784,9 @@ export function useVideoCallViewModel(initialRoomId: string) {
 
       if (cancelled || !stream) return;
 
-      createPeerConnection(stream);
+      const peer = await createPeerConnection(stream);
+
+      if (cancelled || !peer) return;
 
       const pending = pendingOfferRef.current;
 
@@ -768,7 +830,6 @@ export function useVideoCallViewModel(initialRoomId: string) {
 
     cleanupPeerConnection();
 
-    // Empty room ID is valid for the first search from Dashboard.
     startNextVideoStranger(currentRoomIdRef.current);
   }, [cleanupPeerConnection, isSearchingNext]);
 
@@ -776,7 +837,6 @@ export function useVideoCallViewModel(initialRoomId: string) {
   const handleStopCall = useCallback(() => {
     const roomId = currentRoomIdRef.current;
 
-    // Remove this socket from the waiting queue, if it is still searching.
     cancelMatching();
 
     if (roomId) {
@@ -1031,6 +1091,4 @@ export function useVideoCallViewModel(initialRoomId: string) {
     handleOpenGenderFilter,
     handleSelectGenderPreference,
   };
-
 }
-
